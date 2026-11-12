@@ -1,0 +1,26 @@
+# Secrets and local configuration
+.streamlit/secrets.toml
+.env
+.env.*
+
+# Production data and exports
+*.sqlite
+*.sqlite3
+*.db
+*.backup
+*.dump
+exports/
+backups/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Operating systems and editors
+.DS_Store
+.idea/
+.vscode/
+
