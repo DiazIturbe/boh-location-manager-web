@@ -82,7 +82,16 @@ def main() -> int:
             for table in TABLES:
                 cursor.execute(sql.SQL("select count(*) from {}").format(sql.Identifier(table)))
                 destination_counts[table] = cursor.fetchone()[0]
-            populated = {name: count for name, count in destination_counts.items() if count}
+            metadata_keys = set()
+            if destination_counts.get("app_metadata"):
+                cursor.execute("select key from app_metadata")
+                metadata_keys = {row[0] for row in cursor.fetchall()}
+            allowed_metadata = {"web_schema_version"}
+            populated = {
+                name: count
+                for name, count in destination_counts.items()
+                if count and not (name == "app_metadata" and metadata_keys <= allowed_metadata)
+            }
             if populated:
                 raise SystemExit(f"Destination is not empty; migration cancelled: {populated}")
 
@@ -93,7 +102,9 @@ def main() -> int:
                     continue
                 columns = table_columns(source, table)
                 rows = source.execute(f'select * from "{table}"').fetchall()
-                expected[table] = len(rows)
+                expected[table] = len(rows) + (
+                    destination_counts[table] if table == "app_metadata" else 0
+                )
                 if not rows:
                     continue
                 statement = sql.SQL("insert into {} ({}) values ({})").format(
