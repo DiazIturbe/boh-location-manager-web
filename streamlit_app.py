@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.10 · Persistent scanning + assignment management"
+APP_VERSION = "Web 0.10.1 · Persistent scanning + reliable reports"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -199,13 +199,19 @@ def location_contents(location_id):
 def report_location_contents(scope="Entire store", location_filter=""):
     clauses=["a.active"]
     params=[]
-    if scope=="BOH storage — Areas A–C": clauses.append("a.location_id like 'BOH-%'")
-    elif scope=="FOH storage — Area D": clauses.append("a.location_id like 'FOH-D-%'")
-    elif scope=="Clear boxes — Area E": clauses.append("a.location_id like 'E-B%'")
+    # Bind wildcard patterns as values. Embedding percent characters in
+    # psycopg SQL can otherwise be interpreted as malformed placeholders.
+    if scope=="BOH storage — Areas A–C":
+        clauses.append("a.location_id like %s"); params.append("BOH-%")
+    elif scope=="FOH storage — Area D":
+        clauses.append("a.location_id like %s"); params.append("FOH-D-%")
+    elif scope=="Clear boxes — Area E":
+        clauses.append("a.location_id like %s"); params.append("E-B%")
     elif scope=="One location" and location_filter.strip():
         clauses.append("a.location_id=%s"); params.append(location_filter.strip().upper())
     return query(f"""select a.location_id location,
-      case when a.location_id like 'FOH-D-%%' then 'Area D' when a.location_id like 'E-B%%' then 'Area E' else 'BOH' end area,
+      case when left(a.location_id,6)='FOH-D-' then 'Area D'
+           when left(a.location_id,3)='E-B' then 'Area E' else 'BOH' end area,
       coalesce(nullif(p.description,''),'UNMAPPED UPC') description,
       coalesce(p.style_colour,'—') style_colour,coalesce(p.collection,'—') collection,
       coalesce(p.department,'—') department,a.normalized_upc upc,a.updated_at last_scanned
@@ -793,10 +799,17 @@ elif page=="Reports":
     with control_c:
         filter_label="Location code" if scope=="One location" else ("Filter products" if report_type=="Product Location List" else "Optional filter")
         report_filter=st.text_input(filter_label,placeholder="Enter a location, UPC, collection, description, or department…",disabled=report_type=="Data Quality Check")
-    if report_type=="Location & Contents Sheets": rows=report_location_contents(scope,report_filter)
-    elif report_type=="Product Location List": rows=report_product_locations(report_filter)
-    elif report_type=="Data Quality Check": rows=report_data_quality()
-    else: rows=report_activity(report_filter)
+    report_error=None
+    try:
+        if report_type=="Location & Contents Sheets": rows=report_location_contents(scope,report_filter)
+        elif report_type=="Product Location List": rows=report_product_locations(report_filter)
+        elif report_type=="Data Quality Check": rows=report_data_quality()
+        else: rows=report_activity(report_filter)
+    except Exception as exc:
+        rows=[]
+        report_error=str(exc)
+    if report_error:
+        st.error("The report could not be generated. No data was changed. Please retry after the application update finishes deploying.")
     st.markdown(f"#### Report preview · {len(rows):,} row(s)")
     if rows:
         st.dataframe(rows,use_container_width=True,hide_index=True,height=520)
