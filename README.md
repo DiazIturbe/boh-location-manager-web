@@ -4,7 +4,7 @@ This repository is the controlled web migration of BOH Location Manager V6.17.5.
 
 ## Current stage
 
-Web 0.10 provides public read-only product, location, map and report access plus
+Web 0.10.1 provides public read-only product, location, map and report access plus
 staff-authorized operational scanning. Exact BOH compartments and Area E boxes
 can be activated from the Scan & Update workspace. PostgreSQL remains the
 authoritative online datastore and scan observations remain auditable.
@@ -17,6 +17,8 @@ resolved physical host for this view.
 The Scan & Update merchandise panel supports confirmed **Remove selected** and
 **Clear compartment** actions. These actions deactivate current assignments and
 write separate audit events; they never delete historical scan observations.
+All printable Location & Contents report scopes use safely bound PostgreSQL
+filters, including BOH, FOH, Area E and individual-location reports.
 
 ## Security
 
