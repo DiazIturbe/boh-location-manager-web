@@ -19,6 +19,14 @@ Never commit:
 
 Configure `DATABASE_URL` only through Streamlit Community Cloud Secrets.
 
+For operational scanning, also configure a private staff code through Streamlit Community Cloud Secrets:
+
+```toml
+STAFF_ACCESS_CODE = "choose-a-private-staff-code"
+```
+
+Visitors who do not unlock the Scan & Update page remain read-only. Never commit the real code or database URL to GitHub.
+
 ## Entrypoint
 
 `streamlit_app.py`

@@ -1,19 +1,22 @@
-"""BOH Location Manager web staging — reconciled read-only release."""
+"""BOH Location Manager web — public reference plus controlled staff scanning."""
 from __future__ import annotations
 import os
 import html
 import json
 import re
+import uuid
+import hmac
 from pathlib import Path
 from urllib.parse import quote
 from contextlib import closing
 import psycopg
 from psycopg.rows import dict_row
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web Staging 0.5 · Mobile interface · Read only"
+APP_VERSION = "Web 0.7 · Controlled scanning + V6.17 reports"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -24,6 +27,13 @@ def database_url():
     try: return str(st.secrets["DATABASE_URL"])
     except (KeyError, FileNotFoundError): return os.environ.get("DATABASE_URL", "")
 
+def staff_access_code():
+    try: return str(st.secrets["STAFF_ACCESS_CODE"])
+    except (KeyError, FileNotFoundError): return os.environ.get("STAFF_ACCESS_CODE", "")
+
+def staff_authorized():
+    return bool(st.session_state.get("staff_authorized"))
+
 @st.cache_data(ttl=30, show_spinner=False)
 def query(statement, parameters=()):
     if not database_url(): raise RuntimeError("Database secret not configured")
@@ -33,9 +43,41 @@ def query(statement, parameters=()):
             cursor.execute(statement, parameters)
             return list(cursor.fetchall())
 
+def write_transaction(callback):
+    """Run one operational change atomically, then invalidate read caches."""
+    if not database_url(): raise RuntimeError("Database secret not configured")
+    with psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row) as connection:
+        with connection.transaction():
+            with connection.cursor() as cursor: result=callback(cursor)
+    query.clear()
+    return result
+
 def normalize_upc(value):
     value=(value or "").strip()
     return value[1:] if value.isdigit() and len(value)==13 and value.startswith("0") else value
+
+def normalize_location(value):
+    value=(value or "").strip().upper()
+    return value[4:] if value.startswith("LOC:") else value
+
+def valid_location(location):
+    return bool(query("""select 1 ok from location_metadata where active and location_id=%s
+      union all select 1 from storage_containers where active and container_id=%s limit 1""",(location,location)))
+
+def record_scan(location, raw_upc, session_id):
+    raw=(raw_upc or "").strip(); code=normalize_upc(raw)
+    if not (code.isdigit() and len(code) in (12,13)): raise ValueError("Merchandise barcodes must contain 12 or 13 digits.")
+    def operation(cursor):
+        cursor.execute("select active from current_assignments where location_id=%s and normalized_upc=%s for update",(location,code))
+        prior=cursor.fetchone(); duplicate=bool(prior and prior["active"])
+        cursor.execute("insert into observations(scanned_at,location_id,upc,session_id) values(now(),%s,%s,%s)",(location,raw,session_id))
+        cursor.execute("""insert into current_assignments(location_id,normalized_upc,raw_upc,active,updated_at)
+          values(%s,%s,%s,true,now()) on conflict(location_id,normalized_upc) do update
+          set raw_upc=excluded.raw_upc,active=true,updated_at=excluded.updated_at""",(location,code,raw))
+        cursor.execute("select description,style_colour from catalogue_products where normalized_upc=%s",(code,))
+        product=cursor.fetchone()
+        return duplicate,code,dict(product) if product else None
+    return write_transaction(operation)
 
 def status():
     try:
@@ -132,10 +174,17 @@ def report_data_quality():
 
 def report_activity(term=""):
     wildcard=f"%{term.strip()}%"
-    return query("""select scanned_at occurred_at,location_id location,normalized_upc upc,raw_upc,
-      case when duplicate_scan then 'Duplicate scan' else 'Scan' end action
-      from observations where %s='' or location_id ilike %s or normalized_upc ilike %s or raw_upc ilike %s
-      order by scanned_at desc limit 2000""",(term.strip(),wildcard,wildcard,wildcard))
+    return query("""select * from (
+      select scanned_at occurred_at,location_id location,upc,'SCAN' action,session_id,'' details
+      from observations
+      union all
+      select occurred_at,location_id location,coalesce(upc,''),action_type action,session_id,details
+      from assignment_events
+      union all
+      select occurred_at,destination_location location,raw_upc upc,'MOVE' action,session_id,
+        source_location||' → '||destination_location details from movement_events
+      ) activity where %s='' or location ilike %s or upc ilike %s or action ilike %s
+      order by occurred_at desc limit 2000""",(term.strip(),wildcard,wildcard,wildcard))
 
 def report_html(title, rows):
     headers=list(rows[0].keys()) if rows else []
@@ -146,6 +195,93 @@ def report_html(title, rows):
     header{{border-left:7px solid #176d52;background:#eef7f2;padding:12px 16px;border-radius:0 10px 10px 0;margin-bottom:12px}}
     h1{{margin:0 0 4px;font-size:24px}}p{{margin:0;color:#65788b}}table{{width:100%;border-collapse:collapse}}th,td{{padding:6px 7px;border-bottom:1px solid #dce3e6;text-align:left;vertical-align:top}}th{{background:#edf1f2}}tr:nth-child(even){{background:#f8fafb}}
     @media print{{thead{{display:table-header-group}}tr{{break-inside:avoid}}}}</style></head><body><header><h1>{html.escape(title)}</h1><p>BOH Location Manager · {len(rows)} record(s) · Scan observations are not physical inventory quantities.</p></header><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></body></html>'''
+
+def operational_report_html(title, rows):
+    """V6.17-style printable layouts for product, quality, and audit reports."""
+    generated=__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')
+    css='''<style>@page{size:letter landscape;margin:8mm}:root{--navy:#23384b;--green:#176d52;--border:#dce3e6;--muted:#64748b}*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:var(--navy);font:10px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial}.cover,.page{padding:9mm;max-width:280mm;margin:8px auto;background:#fff}.cover{border-top:7px solid var(--green);break-after:page}.page{break-after:page}.head{display:flex;justify-content:space-between;align-items:center;padding:10px 13px;border-left:7px solid var(--accent);background:var(--tint);border-radius:0 9px 9px 0}.head h2,.head p{margin:2px 0}.eyebrow{font-size:8px;font-weight:800;letter-spacing:1px;color:var(--accent)}.route{font:700 10px ui-monospace;padding:7px 10px;background:#fff;border:1px solid #ccd6db;border-radius:6px}.green{--accent:#176d52;--tint:#edf7f1}.magenta{--accent:#9d174d;--tint:#faedf3}.blue{--accent:#175f9e;--tint:#eaf4fc}.summary{display:flex;gap:7px;margin:8px 0}.summary div{flex:1;padding:8px;border:1px solid var(--border);border-radius:7px}.summary strong{display:block;font-size:17px}.summary span{color:var(--muted);font-size:8px;text-transform:uppercase}.product{padding:7px 0 10px;border-bottom:2px solid var(--border);break-inside:avoid}.product h3{margin:0 0 4px;font-size:15px}.meta{color:var(--muted)}table{width:100%;border-collapse:collapse;margin-top:7px}th,td{padding:5px 6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}th{background:#edf1f2;color:#42576a}tr:nth-child(even){background:#f8fafb}.issue{margin:8px 0;border:1px solid var(--border);border-radius:8px;overflow:hidden}.issue h3{margin:0;padding:8px;background:#f4f6f7}.action{font-weight:750;color:var(--accent)}.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}@media print{body{background:#fff}.cover,.page{margin:0;max-width:none}.page:last-child{break-after:auto}thead{display:table-header-group}tr,.product,.issue{break-inside:avoid}}</style>'''
+    cover=f'<section class="cover"><h1>BOH Location Manager</h1><h2>{html.escape(title)}</h2><p>Generated {generated} · {len(rows):,} record(s)</p><p>Operational location records. Scan counts represent observations, not physical inventory quantities.</p></section>'
+    sections=[]
+    if title=='Product Location List':
+        grouped={}
+        for row in rows: grouped.setdefault((row['description'],row['style_colour'],row['upc']),[]).append(row)
+        blocks=[]
+        for (description,style,upc),items in sorted(grouped.items(),key=lambda item:(str(item[0][0]).casefold(),item[0][2])):
+            locations=''.join(f'<tr><td class="code">{html.escape(str(item["location"]))}</td><td>{html.escape(str(item.get("collection","—")))}</td><td>{html.escape(str(item.get("department","—")))}</td><td>{html.escape(str(item.get("last_scanned","")))}</td></tr>' for item in items)
+            blocks.append(f'<article class="product"><h3>{html.escape(str(description))}</h3><p class="meta"><b>Style–Colour:</b> {html.escape(str(style))} · <b>UPC:</b> {html.escape(str(upc))}</p><table><thead><tr><th>Location</th><th>Collection</th><th>Department</th><th>Last scanned</th></tr></thead><tbody>{locations}</tbody></table></article>')
+        sections.append(f'<section class="page green"><div class="head"><div><span class="eyebrow">STAFF PICKING REFERENCE</span><h2>Product Location List</h2><p>Current logical locations grouped by merchandise</p></div><div class="route">{len(grouped)} PRODUCTS</div></div>'+''.join(blocks)+'</section>')
+    elif title=='Data Quality Check':
+        grouped={}
+        for row in rows: grouped.setdefault(row['issue'],[]).append(row)
+        issues=[]
+        for issue,items in sorted(grouped.items(),key=lambda value:(-len(value[1]),value[0])):
+            body=''.join(f'<tr><td class="code">{html.escape(str(item["location"]))}</td><td>{html.escape(str(item["reference"]))}</td><td class="action">{html.escape(str(item["action"]))}</td></tr>' for item in items)
+            issues.append(f'<section class="issue"><h3>{html.escape(str(issue))} · {len(items)}</h3><table><thead><tr><th>Location</th><th>Reference</th><th>Required action</th></tr></thead><tbody>{body}</tbody></table></section>')
+        sections.append('<section class="page magenta"><div class="head"><div><span class="eyebrow">MANAGER REVIEW</span><h2>Data Quality Check</h2><p>Exceptions requiring operational review</p></div><div class="route">'+str(len(rows))+' ISSUES</div></div>'+(''.join(issues) if issues else '<p>No current data-quality issues found.</p>')+'</section>')
+    else:
+        actions={}
+        for row in rows: actions[row['action']]=actions.get(row['action'],0)+1
+        summary=''.join(f'<div><strong>{count}</strong><span>{html.escape(str(action))}</span></div>' for action,count in sorted(actions.items()))
+        body=''.join(f'<tr><td>{html.escape(str(row["occurred_at"]))}</td><td>{html.escape(str(row["action"]))}</td><td class="code">{html.escape(str(row["location"]))}</td><td class="code">{html.escape(str(row["upc"]))}</td><td>{html.escape(str(row.get("details","")))}</td></tr>' for row in rows)
+        sections.append(f'<section class="page blue"><div class="head"><div><span class="eyebrow">AUDIT REFERENCE</span><h2>Activity History</h2><p>Scanning and assignment events</p></div><div class="route">{len(rows)} EVENTS</div></div><div class="summary">{summary}</div><table><thead><tr><th>Occurred</th><th>Action</th><th>Location</th><th>UPC</th><th>Details</th></tr></thead><tbody>{body}</tbody></table></section>')
+    return '<!doctype html><html><head><meta charset="utf-8"><title>'+html.escape(title)+'</title>'+css+'</head><body>'+cover+''.join(sections)+'</body></html>'
+
+CODE128_PATTERNS=('212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112')
+
+def code128_svg(payload):
+    if not payload or any(ord(char)<32 or ord(char)>126 for char in payload): return ''
+    values=[104]+[ord(char)-32 for char in payload]; values.extend(((104+sum(i*v for i,v in enumerate(values[1:],1)))%103,106))
+    x=10; bars=[]
+    for pattern in (CODE128_PATTERNS[value] for value in values):
+        black=True
+        for width in map(int,pattern):
+            if black: bars.append(f'<rect x="{x}" y="0" width="{width}" height="32"/>')
+            x+=width; black=not black
+    return f'<svg class="barcode" viewBox="0 0 {x+10} 32">'+''.join(bars)+'</svg>'
+
+def latest_storage_report_html(scope, rows):
+    """Staff-ready V6.17-style sheets: front views, compact contents, and FOH scan cards."""
+    generated=__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')
+    grouped={}; foh=[]; boxes=[]
+    for row in rows:
+        loc=row['location']; parts=location_parts(loc)
+        if parts: grouped.setdefault((parts['area'],parts['fixture'],parts['side']),[]).append(row)
+        elif loc.startswith('FOH-D-'): foh.append(row)
+        elif loc.startswith('E-B'): boxes.append(row)
+    css='''<style>@page{size:letter landscape;margin:8mm}:root{--navy:#23384b;--green:#176d52;--border:#dce3e6}*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:var(--navy);font:10px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial}.cover,.page{padding:9mm;max-width:280mm;margin:8px auto;background:#fff}.cover{border-top:7px solid var(--green)}.page{break-after:page}.head{display:flex;justify-content:space-between;align-items:center;padding:9px 13px;border-left:7px solid var(--area);background:var(--tint);border-radius:0 9px 9px 0}.head h2,.head p{margin:2px 0}.route{font:700 10px ui-monospace;padding:7px;background:#fff;border:1px solid #ccd6db;border-radius:6px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:8px 0}.kpis div{padding:7px;border:1px solid var(--border);border-radius:7px}.kpis strong{display:block;font-size:17px}.kpis span{font-size:8px;color:#64748b;text-transform:uppercase}.front{border-collapse:separate;border-spacing:4px;width:100%}.front td{height:15mm;padding:5px;border:1px solid var(--border);border-radius:6px;vertical-align:top}.front th{text-align:left;color:#64748b}.collection{display:block;color:var(--area);font-weight:800}.count{font-size:8px;color:#64748b}.contents{width:100%;border-collapse:collapse;margin-top:8px}.contents th,.contents td{padding:4px 5px;border-bottom:1px solid var(--border);text-align:left}.contents th{background:#edf1f2}.contents tr:nth-child(even){background:#f8fafb}.bin{font-weight:800;color:var(--area)}.area-a{--area:#175f9e;--tint:#eaf4fc}.area-b{--area:#18764b;--tint:#edf7f1}.area-c{--area:#9d174d;--tint:#faedf3}.area-d{--area:#b56608;--tint:#fff4df}.area-e{--area:#7045a8;--tint:#f1ecfb}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.card{padding:7px;border:1px solid #e4c48d;border-radius:7px;break-inside:avoid}.card h3{margin:0;color:#a45d07;font-size:18px}.barcode{display:block;width:100%;height:9mm;fill:#17212b}.code{font:7px ui-monospace}.empty{color:#9aa5aa;font-style:italic}@media print{body{background:#fff}.cover,.page{margin:0;max-width:none;box-shadow:none}.cover{break-after:page}thead{display:table-header-group}tr,.card{break-inside:avoid}}</style>'''
+    sections=[]
+    for (area,fixture,side),items in sorted(grouped.items()):
+        locations=fixture_locations(f'{area}-{fixture}'); parsed=[location_parts(x['location_id']) for x in locations]; cols=sorted({int(x['column']) for x in parsed}); levels=sorted({int(x['level']) for x in parsed},reverse=True)
+        byloc={};
+        for row in items: byloc.setdefault(row['location'],[]).append(row)
+        cells=[]
+        for level in levels:
+            line=[f'<th>L{level:02d}</th>']
+            for col in cols:
+                code=f'BOH-{area}-{fixture}-S{side}-C{col}-L{level:02d}'; products=byloc.get(code,[]); collections=sorted({r['collection'] for r in products if r['collection']!='—'})
+                label='<span class="collection">'+html.escape(' · '.join(collections))+'</span><span class="count">'+str(len(products))+' distinct UPCs</span>' if products else '<span class="empty">Empty</span>'
+                line.append(f'<td><span class="code">C{col} · L{level:02d}</span>{label}</td>')
+            cells.append('<tr>'+''.join(line)+'</tr>')
+        details=[]
+        for row in sorted(items,key=lambda r:(r['location'],r['collection'],r['description'])):
+            p=location_parts(row['location']); details.append(f'<tr><td class="bin">C{p["column"]} · L{int(p["level"]):02d}</td><td>{html.escape(str(row["collection"]))}</td><td>{html.escape(str(row["description"]))}</td><td>{html.escape(str(row["style_colour"]))}</td><td class="code">{html.escape(str(row["upc"]))}</td></tr>')
+        occupied=len(byloc); sections.append(f'<section class="page area-{area.lower()}"><div class="head"><div><small>BOH STORAGE SHEET</small><h2>Area {area} · {fixture} · Side {side}</h2><p>Collections and merchandise by compartment</p></div><div class="route">BOH-{area}-{fixture}-S{side}</div></div><div class="kpis"><div><strong>{occupied}</strong><span>Occupied</span></div><div><strong>{len(locations)-occupied}</strong><span>Empty</span></div><div><strong>{len({r["upc"] for r in items})}</strong><span>Distinct UPCs</span></div><div><strong>{len({r["collection"] for r in items if r["collection"]!="—"})}</strong><span>Collections</span></div></div><table class="front"><thead><tr><th>Level</th>'+''.join(f'<th>C{x}</th>' for x in cols)+'</tr></thead><tbody>'+''.join(cells)+'</tbody></table><table class="contents"><thead><tr><th>Compartment</th><th>Collection</th><th>Description</th><th>Style–Colour</th><th>UPC</th></tr></thead><tbody>'+''.join(details)+'</tbody></table></section>')
+    if foh:
+        cards=[]
+        bypos={}
+        for row in foh: bypos.setdefault(row['location'],[]).append(row)
+        all_positions=[f'FOH-D-P{i:02d}' for i in range(1,64)]
+        for loc in all_positions:
+            products=bypos.get(loc,[]); number=loc.rsplit('P',1)[1]; collections=' · '.join(sorted({r['collection'] for r in products if r['collection']!='—'})) or 'Available'; descriptions=' · '.join(dict.fromkeys(str(r['description']) for r in products))
+            cards.append(f'<div class="card"><h3>P{number}</h3><b>{html.escape(collections)}</b><p>{html.escape(descriptions[:110])}</p>{code128_svg("LOC:"+loc)}<span class="code">{loc}</span></div>')
+        for start in range(0,len(cards),16): sections.append('<section class="page area-d"><div class="head"><div><small>FOH CONTENTS + SCAN DIRECTORY</small><h2>Area D · Positions and Merchandise</h2><p>Review contents, then scan the location barcode.</p></div></div><div class="cards">'+''.join(cards[start:start+16])+'</div></section>')
+    if boxes:
+        bybox={}
+        for row in boxes: bybox.setdefault(row['location'],[]).append(row)
+        for box,items in sorted(bybox.items()):
+            detail=''.join(f'<tr><td>{html.escape(str(r["collection"]))}</td><td>{html.escape(str(r["description"]))}</td><td>{html.escape(str(r["style_colour"]))}</td><td class="code">{r["upc"]}</td></tr>' for r in items)
+            sections.append(f'<section class="page area-e"><div class="head"><div><small>CLEAR BOX CONTENTS SHEET</small><h2>Area E · {box}</h2><p>Portable container contents</p></div><div class="route">{box}</div></div><table class="contents"><thead><tr><th>Collection</th><th>Description</th><th>Style–Colour</th><th>UPC</th></tr></thead><tbody>{detail}</tbody></table></section>')
+    return '<!doctype html><html><head><meta charset="utf-8"><title>Location & Contents Sheets</title>'+css+'</head><body><section class="cover"><h1>BOH Location Manager</h1><h2>Location & Contents Sheets</h2><p>'+html.escape(scope)+' · Generated '+generated+'</p><p>Operational location records. Scan observations are not physical inventory quantities.</p></section>'+''.join(sections)+'</body></html>'
 
 def location_parts(location_id):
     match=LOCATION_RE.match(location_id or "")
@@ -245,7 +381,8 @@ def render_compartment_grid(fid, selected_location=None, page="Locations"):
                 if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
                     st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
             else: cell.write("—")
-    st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. Exact cells open the location in this read-only release.</div>',unsafe_allow_html=True)
+    behaviour=("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination.")
+    st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
 
 st.markdown(f"""<style>
 :root{{color-scheme:light!important}}
@@ -258,6 +395,7 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}
 .boh-subtitle{{color:#65788b}}
 .read-only{{background:#eef7f2;color:{NAVY}!important;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}
+.scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
 h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
 [data-testid="stRadio"] div[role="radiogroup"] label{{background:white!important;border:1px solid #dce3e6!important;border-radius:9px!important;padding:.42rem .65rem!important;margin:.08rem!important}}
@@ -297,8 +435,10 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
 
 ok,message,counts=status()
 if not ok: st.error(message); st.stop()
-st.markdown('<div class="read-only"><b>Validated read-only staging.</b> Search and inspection are enabled. Scanning, movement and removal remain disabled.</div>',unsafe_allow_html=True)
-pages=["Deployment status","Find Product","Locations","Reports"]
+if "scan_session" not in st.session_state: st.session_state.scan_session="WEB-"+uuid.uuid4().hex
+mode_text="Staff scanning enabled" if staff_authorized() else "Public reference mode"
+st.markdown(f'<div class="read-only"><b>{mode_text}.</b> Browsing, maps and reports are available. Operational scans require staff authorization and are written to PostgreSQL audit history.</div>',unsafe_allow_html=True)
+pages=["Deployment status","Find Product","Scan & Update","Locations","Reports"]
 requested=st.query_params.get("page","Deployment status")
 if requested not in pages: requested="Deployment status"
 page=st.radio("Navigation",pages,index=pages.index(requested),horizontal=True,label_visibility="collapsed")
@@ -345,6 +485,70 @@ elif page=="Find Product":
         else: st.info("This catalogue product has no active location assignment.")
     elif submitted: st.info("No catalogue products matched that search.")
 
+elif page=="Scan & Update":
+    configured_code=staff_access_code()
+    if not staff_authorized():
+        st.subheader("Staff scanning access")
+        if not configured_code:
+            st.error("Scanning is locked because STAFF_ACCESS_CODE has not been configured in Streamlit Secrets. Public browsing remains available.")
+            st.stop()
+        with st.form("staff_sign_in",clear_on_submit=True):
+            entered=st.text_input("Staff access code",type="password",autocomplete="off")
+            sign_in=st.form_submit_button("Unlock scanning",type="primary")
+        if sign_in:
+            if hmac.compare_digest(entered,configured_code):
+                st.session_state.staff_authorized=True; st.success("Scanning unlocked for this browser session."); st.rerun()
+            else: st.error("That access code is not valid.")
+        st.info("No data can be changed until scanning is unlocked. Do not share the staff code publicly.")
+        st.stop()
+    top_left,top_right=st.columns([4,1])
+    with top_right:
+        if st.button("Lock staff session",use_container_width=True):
+            st.session_state.staff_authorized=False; st.session_state.pop("active_scan_location",None); st.rerun()
+    requested_location=normalize_location(st.query_params.get("location",""))
+    if requested_location and valid_location(requested_location): st.session_state.active_scan_location=requested_location
+    active=st.session_state.get("active_scan_location")
+    st.subheader("Scan and update locations")
+    if active:
+        colour=AREA_COLOURS.get((location_parts(active) or {}).get("area","E"),GREEN)
+        st.markdown(f'<div class="scan-active" style="border-left-color:{colour}"><small>ACTIVE SCANNING LOCATION</small><h3>{html.escape(active)}</h3><b>Ready to scan merchandise</b></div>',unsafe_allow_html=True)
+    else: st.warning("Select or scan an exact storage location before scanning merchandise.")
+    with st.form("scanner_form",clear_on_submit=True):
+        scanned=st.text_input("Scan merchandise or location",placeholder="Scan LOC: label or merchandise UPC…",key="scanner_value")
+        submit=st.form_submit_button("Process scan",type="primary")
+    if submit and scanned.strip():
+        candidate=normalize_location(scanned)
+        if valid_location(candidate):
+            st.session_state.active_scan_location=candidate; st.success(f"Active destination changed to {candidate}."); st.rerun()
+        elif not active: st.error("Scan or select a valid location first. No merchandise was saved.")
+        else:
+            try:
+                duplicate,code,product=record_scan(active,scanned,st.session_state.scan_session)
+                description=(product or {}).get("description") or "UNMAPPED UPC"
+                if duplicate: st.warning(f"Duplicate scan recorded: {description} · {code}. The current assignment remains one distinct product.")
+                else: st.success(f"Saved: {description} · {code} → {active}")
+            except ValueError as exc: st.error(str(exc))
+            except Exception as exc: st.error(f"The scan was not saved: {exc}")
+    left,right=st.columns([1.08,1])
+    with left:
+        st.markdown("#### Select a fixture or FOH position")
+        render_maps([active] if active else [],active,"Scan & Update")
+    with right:
+        requested_fixture=st.query_params.get("fixture") or fixture_id(active)
+        if requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update")
+        elif active and active.startswith("E-B"): st.info("Area E container is the logical scan destination. Its physical host remains unchanged.")
+        else: st.info("Choose a BOH fixture on the map, then click its exact compartment.")
+        boxes=location_search("","E")
+        if boxes:
+            box_ids=[row["location_id"] for row in boxes]
+            selected_box=st.selectbox("Area E clear-box destination",box_ids,index=box_ids.index(active) if active in box_ids else 0)
+            if st.button("Activate selected clear box",use_container_width=True):
+                st.session_state.active_scan_location=selected_box; st.query_params["location"]=selected_box; st.success(f"Active destination changed to {selected_box}."); st.rerun()
+    if active:
+        contents=location_contents(active); st.markdown(f"#### Compartment merchandise · {len(contents)} distinct UPC(s)")
+        if contents: st.dataframe(contents,use_container_width=True,hide_index=True,height=330)
+        else: st.info("This destination currently has no merchandise assignments.")
+
 elif page=="Locations":
     st.subheader("Browse storage locations"); left,right=st.columns([1,4])
     requested_area=st.query_params.get("area")
@@ -389,6 +593,7 @@ elif page=="Reports":
     if rows:
         st.dataframe(rows,use_container_width=True,hide_index=True,height=520)
     else: st.info("No records match the selected report and filter.")
-    printable=report_html(report_type,rows)
+    printable=latest_storage_report_html(scope,rows) if report_type=="Location & Contents Sheets" else operational_report_html(report_type,rows)
     st.download_button("Download printable HTML",printable,file_name=re.sub(r'[^A-Za-z0-9]+','_',report_type).strip('_')+'.html',mime="text/html",type="primary")
+    if st.toggle("Show printable layout preview",value=False): components.html(printable,height=760,scrolling=True)
     st.caption("Open the downloaded HTML in Safari or Chrome and choose Print. The online report is generated from the same live records shown above.")
