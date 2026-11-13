@@ -4,9 +4,10 @@ This repository is the controlled web migration of BOH Location Manager V6.17.5.
 
 ## Current stage
 
-The first release is intentionally read-only. It verifies that Streamlit can
-connect securely to the dedicated Supabase PostgreSQL project before operational
-data is migrated or scanning is enabled.
+Web 0.8 provides public read-only product, location, map and report access plus
+staff-authorized operational scanning. Exact BOH compartments and Area E boxes
+can be activated from the Scan & Update workspace. PostgreSQL remains the
+authoritative online datastore and scan observations remain auditable.
 
 ## Security
 
@@ -26,6 +27,14 @@ STAFF_ACCESS_CODE = "choose-a-private-staff-code"
 ```
 
 Visitors who do not unlock the Scan & Update page remain read-only. Never commit the real code or database URL to GitHub.
+
+Staff may choose **Remember this trusted device for 8 hours**. The browser stores
+only a signed, expiring authorization token; it never stores the staff access
+code. **Lock staff session** removes that token immediately. Changing
+`STAFF_ACCESS_CODE` invalidates every previously issued trusted-device token.
+
+Routine compartment and clear-box changes use a localized Streamlit fragment,
+so the operational workspace refreshes without rebuilding the complete page.
 
 ## Entrypoint
 

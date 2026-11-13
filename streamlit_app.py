@@ -6,6 +6,10 @@ import json
 import re
 import uuid
 import hmac
+import base64
+import hashlib
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 from contextlib import closing
@@ -13,10 +17,11 @@ import psycopg
 from psycopg.rows import dict_row
 import streamlit as st
 import streamlit.components.v1 as components
+import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.7 · Controlled scanning + V6.17 reports"
+APP_VERSION = "Web 0.8 · Persistent staff session + faster scanning"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -33,6 +38,35 @@ def staff_access_code():
 
 def staff_authorized():
     return bool(st.session_state.get("staff_authorized"))
+
+TRUST_COOKIE = "boh_staff_session"
+TRUST_HOURS = 8
+cookie_manager = stx.CookieManager(key="boh_staff_cookie_manager")
+
+def trusted_session_token(expires_at):
+    """Create a signed bearer token without storing the staff access code."""
+    payload=f"{int(expires_at)}:{uuid.uuid4().hex}"
+    signature=hmac.new(staff_access_code().encode("utf-8"),payload.encode("utf-8"),hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode(f"{payload}:{signature}".encode("utf-8")).decode("ascii")
+
+def valid_trusted_session(token):
+    if not token or not staff_access_code(): return False
+    try:
+        decoded=base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
+        expires,nonce,signature=decoded.split(":",2)
+        payload=f"{expires}:{nonce}"
+        expected=hmac.new(staff_access_code().encode("utf-8"),payload.encode("utf-8"),hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature,expected) and int(expires)>int(time.time())
+    except (ValueError,TypeError,UnicodeError):
+        return False
+
+def restore_trusted_session():
+    """Restore authorization after Streamlit reconnects to the same browser."""
+    if staff_authorized(): return
+    cookies=cookie_manager.get_all() or {}
+    if valid_trusted_session(cookies.get(TRUST_COOKIE)):
+        st.session_state.staff_authorized=True
+        st.session_state.staff_session_restored=True
 
 @st.cache_data(ttl=30, show_spinner=False)
 def query(statement, parameters=()):
@@ -356,7 +390,7 @@ def fixture_locations(fid):
     area,fixture=fid.split("-",1)
     return query("""select location_id,display_name from location_metadata where active and location_id like %s order by location_id""",(f"BOH-{area}-{fixture}-%",))
 
-def render_compartment_grid(fid, selected_location=None, page="Locations"):
+def render_compartment_grid(fid, selected_location=None, page="Locations",activate_scan=False):
     rows=fixture_locations(fid)
     parsed=[(row,location_parts(row["location_id"])) for row in rows]
     parsed=[item for item in parsed if item[1]]
@@ -379,7 +413,12 @@ def render_compartment_grid(fid, selected_location=None, page="Locations"):
             if code in by_code:
                 label="ACTIVE" if code==selected_location else "Select"
                 if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
-                    st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
+                    if activate_scan:
+                        st.session_state.active_scan_location=code
+                        st.session_state.scan_feedback=f"Active destination changed to {code}."
+                        st.rerun(scope="fragment")
+                    else:
+                        st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
             else: cell.write("—")
     behaviour=("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination.")
     st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
@@ -433,9 +472,117 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
 </style>
 <section class="boh-header"><div class="boh-kicker">ONLINE STAGING ENVIRONMENT</div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management · {APP_VERSION}</div></section>""",unsafe_allow_html=True)
 
+@st.fragment
+def scan_workspace():
+    """Operational workspace: rerun only this section for routine scan changes."""
+    configured_code=staff_access_code()
+    if not staff_authorized():
+        st.subheader("Staff scanning access")
+        if not configured_code:
+            st.error("Scanning is locked because STAFF_ACCESS_CODE has not been configured in Streamlit Secrets. Public browsing remains available.")
+            return
+        with st.form("staff_sign_in",clear_on_submit=True):
+            entered=st.text_input("Staff access code",type="password",autocomplete="off")
+            remember=st.checkbox(f"Remember this trusted device for {TRUST_HOURS} hours",value=True)
+            sign_in=st.form_submit_button("Unlock scanning",type="primary")
+        if sign_in:
+            if hmac.compare_digest(entered,configured_code):
+                st.session_state.staff_authorized=True
+                if remember:
+                    expires_at=int(time.time()+TRUST_HOURS*3600)
+                    cookie_manager.set(TRUST_COOKIE,trusted_session_token(expires_at),expires_at=datetime.now()+timedelta(hours=TRUST_HOURS),key="set_staff_cookie")
+                    st.session_state.staff_session_remembered=True
+                st.session_state.scan_feedback="Scanning unlocked."
+                st.rerun(scope="fragment")
+            else: st.error("That access code is not valid.")
+        st.info("No data can be changed until scanning is unlocked. Do not share the staff code publicly.")
+        return
+
+    top_left,top_right=st.columns([4,1])
+    with top_left:
+        if st.session_state.pop("staff_session_restored",False): st.success(f"Trusted-device session restored. It remains valid for up to {TRUST_HOURS} hours.")
+        elif st.session_state.get("staff_session_remembered"): st.caption(f"Trusted device · authorization remembered for up to {TRUST_HOURS} hours")
+    with top_right:
+        if st.button("Lock staff session",use_container_width=True):
+            if TRUST_COOKIE in (cookie_manager.get_all() or {}):
+                cookie_manager.delete(TRUST_COOKIE,key="delete_staff_cookie")
+            st.session_state.staff_authorized=False
+            st.session_state.pop("staff_session_remembered",None)
+            st.session_state.pop("active_scan_location",None)
+            st.rerun(scope="fragment")
+
+    requested_location=normalize_location(st.query_params.get("location",""))
+    if requested_location and requested_location!=st.session_state.get("last_requested_scan_location") and valid_location(requested_location):
+        st.session_state.active_scan_location=requested_location
+        st.session_state.last_requested_scan_location=requested_location
+        requested_location_fixture=fixture_id(requested_location)
+        if requested_location_fixture: st.session_state.scan_fixture_detail=requested_location_fixture
+    requested_fixture_param=st.query_params.get("fixture")
+    if requested_fixture_param and requested_fixture_param!=st.session_state.get("last_requested_scan_fixture"):
+        st.session_state.scan_fixture_detail=requested_fixture_param
+        st.session_state.last_requested_scan_fixture=requested_fixture_param
+    active=st.session_state.get("active_scan_location")
+    st.subheader("Scan and update locations")
+    feedback=st.session_state.pop("scan_feedback",None)
+    if feedback: st.success(feedback)
+    if active:
+        colour=AREA_COLOURS.get((location_parts(active) or {}).get("area","E"),GREEN)
+        st.markdown(f'<div class="scan-active" style="border-left-color:{colour}"><small>ACTIVE SCANNING LOCATION</small><h3>{html.escape(active)}</h3><b>Ready to scan merchandise</b></div>',unsafe_allow_html=True)
+    else: st.warning("Select or scan an exact storage location before scanning merchandise.")
+
+    with st.form("scanner_form",clear_on_submit=True):
+        scanned=st.text_input("Scan merchandise or location",placeholder="Scan LOC: label or merchandise UPC…",key="scanner_value")
+        submit=st.form_submit_button("Process scan",type="primary")
+    if submit and scanned.strip():
+        candidate=normalize_location(scanned)
+        if valid_location(candidate):
+            st.session_state.active_scan_location=candidate
+            candidate_fixture=fixture_id(candidate)
+            if candidate_fixture: st.session_state.scan_fixture_detail=candidate_fixture
+            st.session_state.scan_feedback=f"Active destination changed to {candidate}."
+            st.rerun(scope="fragment")
+        elif not active: st.error("Scan or select a valid location first. No merchandise was saved.")
+        else:
+            try:
+                duplicate,code,product=record_scan(active,scanned,st.session_state.scan_session)
+                description=(product or {}).get("description") or "UNMAPPED UPC"
+                if duplicate: st.warning(f"Duplicate scan recorded: {description} · {code}. The current assignment remains one distinct product.")
+                else: st.success(f"Saved: {description} · {code} → {active}")
+            except ValueError as exc: st.error(str(exc))
+            except Exception as exc: st.error(f"The scan was not saved: {exc}")
+
+    left,right=st.columns([1.08,1])
+    with left:
+        st.markdown("#### Select a fixture or FOH position")
+        render_maps([active] if active else [],active,"Scan & Update")
+    with right:
+        fixture_ids=[item["id"] for item in MAP_CONFIG.get("fixtures",[])]
+        if fixture_ids:
+            if st.session_state.get("scan_fixture_detail") not in fixture_ids:
+                st.session_state.scan_fixture_detail=fixture_id(active) if fixture_id(active) in fixture_ids else fixture_ids[0]
+            requested_fixture=st.selectbox("Fixture detail",fixture_ids,key="scan_fixture_detail")
+        else: requested_fixture=None
+        if requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update",activate_scan=True)
+        elif active and active.startswith("E-B"): st.info("Area E container is the logical scan destination. Its physical host remains unchanged.")
+        else: st.info("Choose a BOH fixture on the map, then click its exact compartment.")
+        boxes=location_search("","E")
+        if boxes:
+            box_ids=[row["location_id"] for row in boxes]
+            selected_box=st.selectbox("Area E clear-box destination",box_ids,index=box_ids.index(active) if active in box_ids else 0)
+            if st.button("Activate selected clear box",use_container_width=True):
+                st.session_state.active_scan_location=selected_box
+                st.session_state.scan_feedback=f"Active destination changed to {selected_box}."
+                st.rerun(scope="fragment")
+    active=st.session_state.get("active_scan_location")
+    if active:
+        contents=location_contents(active); st.markdown(f"#### Compartment merchandise · {len(contents)} distinct UPC(s)")
+        if contents: st.dataframe(contents,use_container_width=True,hide_index=True,height=330)
+        else: st.info("This destination currently has no merchandise assignments.")
+
 ok,message,counts=status()
 if not ok: st.error(message); st.stop()
 if "scan_session" not in st.session_state: st.session_state.scan_session="WEB-"+uuid.uuid4().hex
+restore_trusted_session()
 mode_text="Staff scanning enabled" if staff_authorized() else "Public reference mode"
 st.markdown(f'<div class="read-only"><b>{mode_text}.</b> Browsing, maps and reports are available. Operational scans require staff authorization and are written to PostgreSQL audit history.</div>',unsafe_allow_html=True)
 pages=["Deployment status","Find Product","Scan & Update","Locations","Reports"]
@@ -486,68 +633,7 @@ elif page=="Find Product":
     elif submitted: st.info("No catalogue products matched that search.")
 
 elif page=="Scan & Update":
-    configured_code=staff_access_code()
-    if not staff_authorized():
-        st.subheader("Staff scanning access")
-        if not configured_code:
-            st.error("Scanning is locked because STAFF_ACCESS_CODE has not been configured in Streamlit Secrets. Public browsing remains available.")
-            st.stop()
-        with st.form("staff_sign_in",clear_on_submit=True):
-            entered=st.text_input("Staff access code",type="password",autocomplete="off")
-            sign_in=st.form_submit_button("Unlock scanning",type="primary")
-        if sign_in:
-            if hmac.compare_digest(entered,configured_code):
-                st.session_state.staff_authorized=True; st.success("Scanning unlocked for this browser session."); st.rerun()
-            else: st.error("That access code is not valid.")
-        st.info("No data can be changed until scanning is unlocked. Do not share the staff code publicly.")
-        st.stop()
-    top_left,top_right=st.columns([4,1])
-    with top_right:
-        if st.button("Lock staff session",use_container_width=True):
-            st.session_state.staff_authorized=False; st.session_state.pop("active_scan_location",None); st.rerun()
-    requested_location=normalize_location(st.query_params.get("location",""))
-    if requested_location and valid_location(requested_location): st.session_state.active_scan_location=requested_location
-    active=st.session_state.get("active_scan_location")
-    st.subheader("Scan and update locations")
-    if active:
-        colour=AREA_COLOURS.get((location_parts(active) or {}).get("area","E"),GREEN)
-        st.markdown(f'<div class="scan-active" style="border-left-color:{colour}"><small>ACTIVE SCANNING LOCATION</small><h3>{html.escape(active)}</h3><b>Ready to scan merchandise</b></div>',unsafe_allow_html=True)
-    else: st.warning("Select or scan an exact storage location before scanning merchandise.")
-    with st.form("scanner_form",clear_on_submit=True):
-        scanned=st.text_input("Scan merchandise or location",placeholder="Scan LOC: label or merchandise UPC…",key="scanner_value")
-        submit=st.form_submit_button("Process scan",type="primary")
-    if submit and scanned.strip():
-        candidate=normalize_location(scanned)
-        if valid_location(candidate):
-            st.session_state.active_scan_location=candidate; st.success(f"Active destination changed to {candidate}."); st.rerun()
-        elif not active: st.error("Scan or select a valid location first. No merchandise was saved.")
-        else:
-            try:
-                duplicate,code,product=record_scan(active,scanned,st.session_state.scan_session)
-                description=(product or {}).get("description") or "UNMAPPED UPC"
-                if duplicate: st.warning(f"Duplicate scan recorded: {description} · {code}. The current assignment remains one distinct product.")
-                else: st.success(f"Saved: {description} · {code} → {active}")
-            except ValueError as exc: st.error(str(exc))
-            except Exception as exc: st.error(f"The scan was not saved: {exc}")
-    left,right=st.columns([1.08,1])
-    with left:
-        st.markdown("#### Select a fixture or FOH position")
-        render_maps([active] if active else [],active,"Scan & Update")
-    with right:
-        requested_fixture=st.query_params.get("fixture") or fixture_id(active)
-        if requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update")
-        elif active and active.startswith("E-B"): st.info("Area E container is the logical scan destination. Its physical host remains unchanged.")
-        else: st.info("Choose a BOH fixture on the map, then click its exact compartment.")
-        boxes=location_search("","E")
-        if boxes:
-            box_ids=[row["location_id"] for row in boxes]
-            selected_box=st.selectbox("Area E clear-box destination",box_ids,index=box_ids.index(active) if active in box_ids else 0)
-            if st.button("Activate selected clear box",use_container_width=True):
-                st.session_state.active_scan_location=selected_box; st.query_params["location"]=selected_box; st.success(f"Active destination changed to {selected_box}."); st.rerun()
-    if active:
-        contents=location_contents(active); st.markdown(f"#### Compartment merchandise · {len(contents)} distinct UPC(s)")
-        if contents: st.dataframe(contents,use_container_width=True,hide_index=True,height=330)
-        else: st.info("This destination currently has no merchandise assignments.")
+    scan_workspace()
 
 elif page=="Locations":
     st.subheader("Browse storage locations"); left,right=st.columns([1,4])
