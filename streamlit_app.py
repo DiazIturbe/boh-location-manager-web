@@ -13,7 +13,7 @@ import streamlit as st
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web Staging 0.4 · Maps + Reports · Read only"
+APP_VERSION = "Web Staging 0.5 · Mobile interface · Read only"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -247,7 +247,52 @@ def render_compartment_grid(fid, selected_location=None, page="Locations"):
             else: cell.write("—")
     st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. Exact cells open the location in this read-only release.</div>',unsafe_allow_html=True)
 
-st.markdown(f"""<style>.stApp{{background:#f7f8fa;color:{NAVY}}}.boh-header{{padding:1.05rem 1.3rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.8rem}}.boh-kicker{{color:#526a82;font-size:.76rem;letter-spacing:.09em}}.boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}.boh-subtitle{{color:#65788b}}.read-only{{background:#eef7f2;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}div[data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}.floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}.map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}.map-note{{background:white;border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}</style>
+st.markdown(f"""<style>
+:root{{color-scheme:light!important}}
+html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{background:#f7f8fa!important;color:{NAVY}!important;color-scheme:light!important}}
+[data-testid="stHeader"],header{{background:#f7f8fa!important;color:{NAVY}!important}}
+[data-testid="stToolbar"],[data-testid="stToolbar"] button{{color:{NAVY}!important}}
+[data-testid="stToolbar"] svg,header svg{{fill:{NAVY}!important;color:{NAVY}!important}}
+.boh-header{{padding:1.05rem 1.3rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.8rem}}
+.boh-kicker{{color:#526a82;font-size:.76rem;letter-spacing:.09em}}
+.boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}
+.boh-subtitle{{color:#65788b}}
+.read-only{{background:#eef7f2;color:{NAVY}!important;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}
+h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
+[data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
+[data-testid="stRadio"] div[role="radiogroup"] label{{background:white!important;border:1px solid #dce3e6!important;border-radius:9px!important;padding:.42rem .65rem!important;margin:.08rem!important}}
+[data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked){{background:#eef7f2!important;border-color:{GREEN}!important}}
+[data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) p{{color:{GREEN}!important;font-weight:750!important}}
+div[data-baseweb="select"]>div,[data-testid="stTextInput"] input{{background:white!important;color:{NAVY}!important;border-color:#cfd8dd!important;-webkit-text-fill-color:{NAVY}!important}}
+div[data-baseweb="select"] svg{{fill:{NAVY}!important}}
+div[role="listbox"],div[role="option"]{{background:white!important;color:{NAVY}!important}}
+div[role="option"]:hover,div[role="option"][aria-selected="true"]{{background:#eef7f2!important;color:{GREEN}!important}}
+[data-testid="stTextInput"] input::placeholder{{color:#8a99a5!important;-webkit-text-fill-color:#8a99a5!important}}
+[data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}
+[data-testid="stMetric"] *{{color:{NAVY}!important}}
+.floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}
+.map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}
+.map-note{{background:white;color:{NAVY};border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}
+button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background:white!important;border-color:#cfd8dd!important}}
+[data-testid="stBaseButton-primary"]{{color:white!important;background:{GREEN}!important;border-color:{GREEN}!important}}
+[data-testid="stBaseButton-primary"] *{{color:white!important}}
+@media(max-width:700px){{
+  .block-container{{padding:.65rem .75rem 5rem!important;max-width:100%!important}}
+  [data-testid="stHeader"]{{height:2.6rem!important}}
+  .boh-header{{padding:.75rem .85rem!important;border-radius:10px!important;margin-bottom:.6rem!important}}
+  .boh-kicker{{font-size:.64rem!important;letter-spacing:.07em!important}}
+  .boh-title{{font-size:1.32rem!important;line-height:1.18!important;margin:.18rem 0!important}}
+  .boh-subtitle{{font-size:.88rem!important;line-height:1.35!important}}
+  .read-only{{font-size:.88rem!important;line-height:1.38!important;padding:.65rem .75rem!important}}
+  h1{{font-size:1.7rem!important}} h2{{font-size:1.45rem!important}} h3{{font-size:1.2rem!important}}
+  [data-testid="stRadio"] div[role="radiogroup"]{{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.35rem!important}}
+  [data-testid="stRadio"] div[role="radiogroup"] label{{width:100%!important;margin:0!important;padding:.48rem .55rem!important}}
+  [data-testid="stRadio"] div[role="radiogroup"] label p{{font-size:.86rem!important;line-height:1.2!important}}
+  [data-testid="stHorizontalBlock"]{{gap:.65rem!important}}
+  div[data-baseweb="select"]>div,[data-testid="stTextInput"] input{{min-height:2.8rem!important;font-size:1rem!important}}
+  .floor-svg,.foh-svg{{max-height:none!important;border-radius:10px!important}}
+}}
+</style>
 <section class="boh-header"><div class="boh-kicker">ONLINE STAGING ENVIRONMENT</div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management · {APP_VERSION}</div></section>""",unsafe_allow_html=True)
 
 ok,message,counts=status()
