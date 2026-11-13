@@ -11,7 +11,9 @@ import psycopg
 from psycopg.rows import dict_row
 import streamlit as st
 
-APP_VERSION = "Web Staging 0.3 · Interactive maps · Read only"
+st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
+
+APP_VERSION = "Web Staging 0.4 · Maps + Reports · Read only"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -22,6 +24,7 @@ def database_url():
     try: return str(st.secrets["DATABASE_URL"])
     except (KeyError, FileNotFoundError): return os.environ.get("DATABASE_URL", "")
 
+@st.cache_data(ttl=30, show_spinner=False)
 def query(statement, parameters=()):
     if not database_url(): raise RuntimeError("Database secret not configured")
     with closing(psycopg.connect(database_url(), connect_timeout=8, row_factory=dict_row)) as connection:
@@ -87,6 +90,62 @@ def location_contents(location_id):
       a.normalized_upc upc,a.updated_at last_scanned from current_assignments a
       left join catalogue_products p on p.normalized_upc=a.normalized_upc
       where a.active and a.location_id=%s order by description,a.normalized_upc""",(location_id,))
+
+def report_location_contents(scope="Entire store", location_filter=""):
+    clauses=["a.active"]
+    params=[]
+    if scope=="BOH storage — Areas A–C": clauses.append("a.location_id like 'BOH-%'")
+    elif scope=="FOH storage — Area D": clauses.append("a.location_id like 'FOH-D-%'")
+    elif scope=="Clear boxes — Area E": clauses.append("a.location_id like 'E-B%'")
+    elif scope=="One location" and location_filter.strip():
+        clauses.append("a.location_id=%s"); params.append(location_filter.strip().upper())
+    return query(f"""select a.location_id location,
+      case when a.location_id like 'FOH-D-%%' then 'Area D' when a.location_id like 'E-B%%' then 'Area E' else 'BOH' end area,
+      coalesce(nullif(p.description,''),'UNMAPPED UPC') description,
+      coalesce(p.style_colour,'—') style_colour,coalesce(p.collection,'—') collection,
+      coalesce(p.department,'—') department,a.normalized_upc upc,a.updated_at last_scanned
+      from current_assignments a left join catalogue_products p on p.normalized_upc=a.normalized_upc
+      where {' and '.join(clauses)} order by a.location_id,description,a.normalized_upc""",tuple(params))
+
+def report_product_locations(term=""):
+    wildcard=f"%{term.strip()}%"
+    return query("""select coalesce(nullif(p.description,''),'UNMAPPED UPC') description,
+      coalesce(p.style_colour,'—') style_colour,a.normalized_upc upc,
+      coalesce(p.collection,'—') collection,coalesce(p.department,'—') department,
+      a.location_id location,a.updated_at last_scanned
+      from current_assignments a left join catalogue_products p on p.normalized_upc=a.normalized_upc
+      where a.active and (%s='' or p.description ilike %s or p.style_colour ilike %s or
+      p.collection ilike %s or p.department ilike %s or a.normalized_upc ilike %s)
+      order by description,a.location_id""",(term.strip(),wildcard,wildcard,wildcard,wildcard,wildcard))
+
+def report_data_quality():
+    return query("""select 'Missing catalogue mapping' issue,a.location_id location,a.normalized_upc reference,
+      'Add this UPC to the product catalogue' action
+      from current_assignments a left join catalogue_products p on p.normalized_upc=a.normalized_upc
+      where a.active and p.normalized_upc is null
+      union all
+      select 'Invalid assignment location',a.location_id,a.normalized_upc,'Review or remove the assignment'
+      from current_assignments a left join location_metadata l on l.location_id=a.location_id
+      left join storage_containers c on c.container_id=a.location_id
+      where a.active and l.location_id is null and c.container_id is null
+      order by issue,location""")
+
+def report_activity(term=""):
+    wildcard=f"%{term.strip()}%"
+    return query("""select scanned_at occurred_at,location_id location,normalized_upc upc,raw_upc,
+      case when duplicate_scan then 'Duplicate scan' else 'Scan' end action
+      from observations where %s='' or location_id ilike %s or normalized_upc ilike %s or raw_upc ilike %s
+      order by scanned_at desc limit 2000""",(term.strip(),wildcard,wildcard,wildcard))
+
+def report_html(title, rows):
+    headers=list(rows[0].keys()) if rows else []
+    head=''.join(f'<th>{html.escape(str(value).replace("_"," ").title())}</th>' for value in headers)
+    body=''.join('<tr>'+''.join(f'<td>{html.escape(str(row.get(value,"")))}</td>' for value in headers)+'</tr>' for row in rows)
+    return f'''<!doctype html><html><head><meta charset="utf-8"><title>{html.escape(title)}</title><style>
+    @page{{size:letter landscape;margin:10mm}}body{{font:11px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial;color:#23384b;margin:0}}
+    header{{border-left:7px solid #176d52;background:#eef7f2;padding:12px 16px;border-radius:0 10px 10px 0;margin-bottom:12px}}
+    h1{{margin:0 0 4px;font-size:24px}}p{{margin:0;color:#65788b}}table{{width:100%;border-collapse:collapse}}th,td{{padding:6px 7px;border-bottom:1px solid #dce3e6;text-align:left;vertical-align:top}}th{{background:#edf1f2}}tr:nth-child(even){{background:#f8fafb}}
+    @media print{{thead{{display:table-header-group}}tr{{break-inside:avoid}}}}</style></head><body><header><h1>{html.escape(title)}</h1><p>BOH Location Manager · {len(rows)} record(s) · Scan observations are not physical inventory quantities.</p></header><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></body></html>'''
 
 def location_parts(location_id):
     match=LOCATION_RE.match(location_id or "")
@@ -188,14 +247,13 @@ def render_compartment_grid(fid, selected_location=None, page="Locations"):
             else: cell.write("—")
     st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. Exact cells open the location in this read-only release.</div>',unsafe_allow_html=True)
 
-st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 st.markdown(f"""<style>.stApp{{background:#f7f8fa;color:{NAVY}}}.boh-header{{padding:1.05rem 1.3rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.8rem}}.boh-kicker{{color:#526a82;font-size:.76rem;letter-spacing:.09em}}.boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}.boh-subtitle{{color:#65788b}}.read-only{{background:#eef7f2;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}div[data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}.floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}.map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}.map-note{{background:white;border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}</style>
 <section class="boh-header"><div class="boh-kicker">ONLINE STAGING ENVIRONMENT</div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management · {APP_VERSION}</div></section>""",unsafe_allow_html=True)
 
 ok,message,counts=status()
 if not ok: st.error(message); st.stop()
 st.markdown('<div class="read-only"><b>Validated read-only staging.</b> Search and inspection are enabled. Scanning, movement and removal remain disabled.</div>',unsafe_allow_html=True)
-pages=["Deployment status","Find Product","Locations"]
+pages=["Deployment status","Find Product","Locations","Reports"]
 requested=st.query_params.get("page","Deployment status")
 if requested not in pages: requested="Deployment status"
 page=st.radio("Navigation",pages,index=pages.index(requested),horizontal=True,label_visibility="collapsed")
@@ -203,7 +261,6 @@ if page!=requested:
     st.query_params["page"]=page
     for key in ("fixture","location","area"):
         if key in st.query_params: del st.query_params[key]
-    st.rerun()
 
 if page=="Deployment status":
     cols=st.columns(4)
@@ -264,3 +321,29 @@ elif page=="Locations":
         render_maps([selected_id],selected_id,"Locations")
         requested_fixture=st.query_params.get("fixture") or fixture_id(selected_id)
         if requested_fixture: render_compartment_grid(requested_fixture,selected_id,"Locations")
+
+elif page=="Reports":
+    st.subheader("Printable storage maps and operational reports")
+    st.caption("Review live PostgreSQL records, sort the preview by selecting a column heading, and download a staff-ready HTML report for printing.")
+    report_types=["Location & Contents Sheets","Product Location List","Data Quality Check","Activity History"]
+    control_a,control_b,control_c=st.columns([1.4,1.3,2.2])
+    with control_a: report_type=st.selectbox("Report",report_types)
+    scope="Entire store"; report_filter=""
+    with control_b:
+        if report_type=="Location & Contents Sheets":
+            scope=st.selectbox("Print range",["Entire store","BOH storage — Areas A–C","FOH storage — Area D","Clear boxes — Area E","One location"])
+        else: st.text_input("Print range",value="Entire store",disabled=True)
+    with control_c:
+        filter_label="Location code" if scope=="One location" else ("Filter products" if report_type=="Product Location List" else "Optional filter")
+        report_filter=st.text_input(filter_label,placeholder="Enter a location, UPC, collection, description, or department…",disabled=report_type=="Data Quality Check")
+    if report_type=="Location & Contents Sheets": rows=report_location_contents(scope,report_filter)
+    elif report_type=="Product Location List": rows=report_product_locations(report_filter)
+    elif report_type=="Data Quality Check": rows=report_data_quality()
+    else: rows=report_activity(report_filter)
+    st.markdown(f"#### Report preview · {len(rows):,} row(s)")
+    if rows:
+        st.dataframe(rows,use_container_width=True,hide_index=True,height=520)
+    else: st.info("No records match the selected report and filter.")
+    printable=report_html(report_type,rows)
+    st.download_button("Download printable HTML",printable,file_name=re.sub(r'[^A-Za-z0-9]+','_',report_type).strip('_')+'.html',mime="text/html",type="primary")
+    st.caption("Open the downloaded HTML in Safari or Chrome and choose Print. The online report is generated from the same live records shown above.")
