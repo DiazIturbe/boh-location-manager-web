@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.8 · Persistent staff session + faster scanning"
+APP_VERSION = "Web 0.9 · Persistent scanning + exact picking views"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -390,6 +390,46 @@ def fixture_locations(fid):
     area,fixture=fid.split("-",1)
     return query("""select location_id,display_name from location_metadata where active and location_id like %s order by location_id""",(f"BOH-{area}-{fixture}-%",))
 
+def product_front_view_html(fid,highlight_locations):
+    """Compact read-only fixture front view with every product location lit."""
+    parsed=[(row,location_parts(row["location_id"])) for row in fixture_locations(fid)]
+    parsed=[item for item in parsed if item[1]]
+    if not parsed: return ""
+    active=set(highlight_locations); area,fixture=fid.split("-",1); colour=AREA_COLOURS[area]
+    highlighted_sides=sorted({parts["side"] for row,parts in parsed if row["location_id"] in active})
+    sides=highlighted_sides or sorted({parts["side"] for _,parts in parsed})[:1]
+    panels=[]
+    for side in sides:
+        side_rows=[item for item in parsed if item[1]["side"]==side]
+        columns=sorted({int(parts["column"]) for _,parts in side_rows})
+        levels=sorted({int(parts["level"]) for _,parts in side_rows},reverse=True)
+        registered={row["location_id"] for row,_ in side_rows}
+        head=''.join(f'<th>C{column}</th>' for column in columns)
+        body=[]
+        for level in levels:
+            cells=[]
+            for column in columns:
+                code=f"BOH-{area}-{fixture}-S{side}-C{column}-L{level:02d}"
+                if code not in registered: cells.append('<td class="missing">—</td>')
+                elif code in active: cells.append(f'<td class="product-hit" style="background:{colour};border-color:{colour}"><b>PRODUCT</b><small>C{column} · L{level:02d}</small></td>')
+                else: cells.append(f'<td><span>·</span><small>C{column} · L{level:02d}</small></td>')
+            body.append(f'<tr><th>L{level:02d}</th>{"".join(cells)}</tr>')
+        panels.append(f'<section class="mini-face"><div class="mini-face-title">Area {area} · {fixture} · Side {side}</div><table><thead><tr><th>Level</th>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></section>')
+    return '<div class="mini-front-wrap">'+''.join(panels)+'</div>'
+
+def render_product_front_views(highlight_locations):
+    fixtures=[]
+    for location in highlight_locations:
+        fid=fixture_id(location)
+        if fid and fid not in fixtures: fixtures.append(fid)
+    if not fixtures: return
+    st.markdown("#### Fixture front view")
+    st.caption("Every highlighted cell is a current picking location for this product.")
+    columns=st.columns(min(2,len(fixtures)))
+    for index,fid in enumerate(fixtures):
+        with columns[index % len(columns)]:
+            st.markdown(product_front_view_html(fid,highlight_locations),unsafe_allow_html=True)
+
 def render_compartment_grid(fid, selected_location=None, page="Locations",activate_scan=False):
     rows=fixture_locations(fid)
     parsed=[(row,location_parts(row["location_id"])) for row in rows]
@@ -450,6 +490,7 @@ div[role="option"]:hover,div[role="option"][aria-selected="true"]{{background:#e
 .floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}
 .map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}
 .map-note{{background:white;color:{NAVY};border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}
+.mini-front-wrap{{display:grid;gap:.7rem}}.mini-face{{background:white;border:1px solid #dce3e6;border-radius:12px;padding:.65rem;overflow:hidden}}.mini-face-title{{font-weight:800;color:{NAVY};margin:0 0 .45rem}}.mini-face table{{border-collapse:separate;border-spacing:4px;width:100%;table-layout:fixed}}.mini-face th{{font-size:.72rem;color:#526a82;text-align:center}}.mini-face td{{height:39px;background:#f1f4f5;border:1px solid #d6dee2;border-radius:5px;text-align:center;color:{NAVY};font-size:.78rem}}.mini-face td span{{font-size:1.05rem}}.mini-face td small{{display:block;font-size:.58rem;color:#738494}}.mini-face td.product-hit,.mini-face td.product-hit small{{color:white!important}}.mini-face td.product-hit b{{font-size:.65rem;letter-spacing:.03em}}.mini-face td.missing{{background:#fafafa;color:#b7c0c5}}
 button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background:white!important;border-color:#cfd8dd!important}}
 [data-testid="stBaseButton-primary"]{{color:white!important;background:{GREEN}!important;border-color:{GREEN}!important}}
 [data-testid="stBaseButton-primary"] *{{color:white!important}}
@@ -620,6 +661,7 @@ elif page=="Find Product":
             known=[row["physical_location"] for row in locations if row.get("physical_location")]
             st.markdown("#### Location visualization")
             render_maps(known,known[0] if known else None,"Find Product")
+            render_product_front_views(known)
             requested_fixture=st.query_params.get("fixture")
             if requested_fixture:
                 preview_location=st.query_params.get("location") or (known[0] if len(known)==1 else None)

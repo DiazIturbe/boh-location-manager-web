@@ -4,10 +4,15 @@ This repository is the controlled web migration of BOH Location Manager V6.17.5.
 
 ## Current stage
 
-Web 0.8 provides public read-only product, location, map and report access plus
+Web 0.9 provides public read-only product, location, map and report access plus
 staff-authorized operational scanning. Exact BOH compartments and Area E boxes
 can be activated from the Scan & Update workspace. PostgreSQL remains the
 authoritative online datastore and scan observations remain auditable.
+
+Find Product automatically displays compact fixture front views. Every known
+physical BOH compartment for the selected product is highlighted concurrently,
+grouped by fixture and side. Products stored in Area E boxes use the box's
+resolved physical host for this view.
 
 ## Security
 
