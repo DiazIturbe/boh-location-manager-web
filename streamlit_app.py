@@ -1,13 +1,22 @@
 """BOH Location Manager web staging — reconciled read-only release."""
 from __future__ import annotations
 import os
+import html
+import json
+import re
+from pathlib import Path
+from urllib.parse import quote
 from contextlib import closing
 import psycopg
 from psycopg.rows import dict_row
 import streamlit as st
 
-APP_VERSION = "Web Staging 0.2 · Read only"
+APP_VERSION = "Web Staging 0.3 · Interactive maps · Read only"
 NAVY, GREEN = "#23384b", "#176d52"
+BASE_DIR = Path(__file__).resolve().parent
+MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
+LOCATION_RE = re.compile(r"^BOH-([ABC])-([FM]\d+)-S(\d+)-C(\d+)-L(\d+)$")
+AREA_COLOURS = {"A":"#0b5ea8", "B":"#087a49", "C":"#a20a50", "D":"#b56608", "E":"#7045a8"}
 
 def database_url():
     try: return str(st.secrets["DATABASE_URL"])
@@ -79,23 +88,131 @@ def location_contents(location_id):
       left join catalogue_products p on p.normalized_upc=a.normalized_upc
       where a.active and a.location_id=%s order by description,a.normalized_upc""",(location_id,))
 
+def location_parts(location_id):
+    match=LOCATION_RE.match(location_id or "")
+    if not match: return None
+    area,fixture,side,column,level=match.groups()
+    return {"area":area,"fixture":fixture,"side":side,"column":column,"level":level}
+
+def fixture_id(location_id):
+    parts=location_parts(location_id)
+    return f"{parts['area']}-{parts['fixture']}" if parts else None
+
+def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"):
+    highlighted={fixture_id(value) for value in highlight_locations if fixture_id(value)}
+    selected_fixture=fixture_id(selected_location)
+    canvas=MAP_CONFIG["canvas"]
+    out=[f'<svg class="floor-svg" viewBox="0 0 {canvas["width"]} {canvas["height"]}" role="img" aria-label="Interactive BOH floor map">',
+         f'<rect width="100%" height="100%" rx="16" fill="{canvas.get("background","#fbfbfa")}"/>']
+    for wall in MAP_CONFIG.get("walls",[]):
+        out.append(f'<line x1="{wall[0]}" y1="{wall[1]}" x2="{wall[2]}" y2="{wall[3]}" stroke="#53606a" stroke-width="2"/>')
+    for area in MAP_CONFIG.get("areas",[]):
+        colour=area.get("color",AREA_COLOURS.get(area["id"],"#65788b"))
+        out.append(f'<rect x="{area["x"]}" y="{area["y"]}" width="{area["width"]}" height="{area["height"]}" rx="12" fill="{colour}" fill-opacity=".045" stroke="{colour}" stroke-opacity=".35"/>')
+        out.append(f'<text x="{area["x"]+12}" y="{area["y"]+24}" fill="{colour}" font-size="17" font-weight="700">{html.escape(area["label"])}</text>')
+    for fixture in MAP_CONFIG.get("fixtures",[]):
+        fid=fixture["id"]; colour=AREA_COLOURS[fixture["area"]]
+        active=fid in highlighted or fid==selected_fixture
+        fill=colour if active else "#eef2f3"; opacity=".88" if active else "1"
+        href=f'?page={quote(page)}&area={fixture["area"]}&fixture={quote(fid)}'
+        out.append(f'<a href="{href}" target="_self" aria-label="Open {fid}"><g class="map-hit">')
+        out.append(f'<rect x="{fixture["x"]}" y="{fixture["y"]}" width="{fixture["width"]}" height="{fixture["height"]}" rx="7" fill="{fill}" fill-opacity="{opacity}" stroke="{colour if active else "#9aa7ae"}" stroke-width="{4 if active else 1.5}"/>')
+        tx=fixture["x"]+fixture["width"]/2; ty=fixture["y"]+22
+        out.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" fill="{"white" if active else NAVY}" font-size="15" font-weight="750">{html.escape(fixture["label"])}</text>')
+        if active:
+            count=sum(1 for value in highlight_locations if fixture_id(value)==fid)
+            if count:
+                out.append(f'<circle cx="{fixture["x"]+fixture["width"]-9}" cy="{fixture["y"]+10}" r="10" fill="white"/><text x="{fixture["x"]+fixture["width"]-9}" y="{fixture["y"]+14}" text-anchor="middle" fill="{colour}" font-size="10" font-weight="800">{count}</text>')
+        out.append('</g></a>')
+    out.append(f'<a href="?page={quote(page)}&area=D" target="_self"><rect x="35" y="405" width="250" height="52" rx="10" fill="#fff6e7" stroke="{AREA_COLOURS["D"]}" stroke-width="3"/><text x="160" y="437" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="16" font-weight="750">AREA D · FOH STORAGE →</text></a>')
+    out.append(f'<a href="?page={quote(page)}&area=E" target="_self"><rect x="35" y="470" width="250" height="52" rx="10" fill="#f5effc" stroke="{AREA_COLOURS["E"]}" stroke-width="3"/><text x="160" y="502" text-anchor="middle" fill="{AREA_COLOURS["E"]}" font-size="16" font-weight="750">AREA E · CLEAR BOXES →</text></a>')
+    out.append('<text x="900" y="535" text-anchor="middle" fill="#526a82" font-size="15" font-weight="700">STORE FRONT</text><path d="M900 545v30m-8-10 8 10 8-10" stroke="#526a82" stroke-width="2" fill="none"/>')
+    out.append('</svg>')
+    return ''.join(out)
+
+def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"):
+    config=MAP_CONFIG["foh"]; canvas=config["canvas"]
+    highlighted=set(highlight_locations); out=[f'<svg class="foh-svg" viewBox="0 0 {canvas["width"]} {canvas["height"]}" role="img" aria-label="Interactive Area D store map">',
+      '<rect x="8" y="8" width="744" height="884" rx="16" fill="#fffcf5" stroke="#5d6870" stroke-width="3"/>']
+    for item in config.get("fixtures",[]):
+        tag="ellipse" if item.get("shape")=="ellipse" else "rect"
+        if tag=="ellipse": out.append(f'<ellipse cx="{item["x"]+item["width"]/2}" cy="{item["y"]+item["height"]/2}" rx="{item["width"]/2}" ry="{item["height"]/2}" fill="#f1f4f5" stroke="#9aa7ae" stroke-width="2"/>')
+        else: out.append(f'<rect x="{item["x"]}" y="{item["y"]}" width="{item["width"]}" height="{item["height"]}" rx="8" fill="#f1f4f5" stroke="#9aa7ae" stroke-width="2"/>')
+    for position in config.get("positions",[]):
+        location=position["location_id"]; active=location in highlighted or location==selected_location
+        colour = "#176d52" if active else AREA_COLOURS["D"]
+        href=f'?page={quote(page)}&area=D&location={quote(location)}'
+        out.append(f'<a href="{href}" target="_self"><circle class="map-dot" cx="{position["x"]}" cy="{position["y"]}" r="{13 if active else 9}" fill="{colour}" stroke="white" stroke-width="3"/>')
+        if active: out.append(f'<text x="{position["x"]+16}" y="{position["y"]-12}" fill="{colour}" font-size="15" font-weight="800">{html.escape(position["fixture"])}</text>')
+        out.append('</a>')
+    out.append(f'<text x="380" y="34" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="19" font-weight="800">AREA D · FOH STORAGE</text>')
+    out.append(f'<text x="380" y="880" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="17" font-weight="800">STORE ENTRANCE</text></svg>')
+    return ''.join(out)
+
+def render_maps(highlight_locations=(), selected_location=None, page="Locations"):
+    default="Store map (FOH)" if (selected_location or "").startswith("FOH-D-") else "BOH overview"
+    if any(str(value).startswith("FOH-D-") for value in highlight_locations): default="Store map (FOH)"
+    view=st.radio("MAP VIEW",["BOH overview","Store map (FOH)"],index=1 if default.startswith("Store") else 0,horizontal=True,key=f"map_view_{page}")
+    if view=="BOH overview": st.markdown(boh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
+    else: st.markdown(foh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
+    st.caption("Click a fixture to inspect its grid. On the FOH map, click a position to open its contents.")
+
+def fixture_locations(fid):
+    area,fixture=fid.split("-",1)
+    return query("""select location_id,display_name from location_metadata where active and location_id like %s order by location_id""",(f"BOH-{area}-{fixture}-%",))
+
+def render_compartment_grid(fid, selected_location=None, page="Locations"):
+    rows=fixture_locations(fid)
+    parsed=[(row,location_parts(row["location_id"])) for row in rows]
+    parsed=[item for item in parsed if item[1]]
+    if not parsed:
+        st.info("No exact compartments are registered for this fixture."); return
+    area,fixture=fid.split("-",1); colour=AREA_COLOURS[area]
+    st.markdown(f"#### Compartment grid · Area {area} / {fixture}")
+    side_values=sorted({p["side"] for _,p in parsed})
+    side=st.radio("Face",side_values,horizontal=True,key=f"side_{fid}")
+    side_rows=[item for item in parsed if item[1]["side"]==side]
+    columns=sorted({int(p["column"]) for _,p in side_rows})
+    levels=sorted({int(p["level"]) for _,p in side_rows},reverse=True)
+    header=st.columns([.55]+[1]*len(columns)); header[0].markdown("**Level**")
+    for cell,column in zip(header[1:],columns): cell.markdown(f"**C{column}**")
+    by_code={row["location_id"]:row for row,_ in side_rows}
+    for level in levels:
+        cells=st.columns([.55]+[1]*len(columns)); cells[0].markdown(f"**L{level:02d}**")
+        for cell,column in zip(cells[1:],columns):
+            code=f"BOH-{area}-{fixture}-S{side}-C{column}-L{level:02d}"
+            if code in by_code:
+                label="ACTIVE" if code==selected_location else "Select"
+                if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
+                    st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
+            else: cell.write("—")
+    st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. Exact cells open the location in this read-only release.</div>',unsafe_allow_html=True)
+
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
-st.markdown(f"""<style>.stApp{{background:#f7f8fa;color:{NAVY}}}.boh-header{{padding:1.05rem 1.3rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.8rem}}.boh-kicker{{color:#526a82;font-size:.76rem;letter-spacing:.09em}}.boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}.boh-subtitle{{color:#65788b}}.read-only{{background:#eef7f2;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}div[data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}</style>
+st.markdown(f"""<style>.stApp{{background:#f7f8fa;color:{NAVY}}}.boh-header{{padding:1.05rem 1.3rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.8rem}}.boh-kicker{{color:#526a82;font-size:.76rem;letter-spacing:.09em}}.boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}.boh-subtitle{{color:#65788b}}.read-only{{background:#eef7f2;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}div[data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}.floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}.map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}.map-note{{background:white;border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}</style>
 <section class="boh-header"><div class="boh-kicker">ONLINE STAGING ENVIRONMENT</div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management · {APP_VERSION}</div></section>""",unsafe_allow_html=True)
 
 ok,message,counts=status()
 if not ok: st.error(message); st.stop()
 st.markdown('<div class="read-only"><b>Validated read-only staging.</b> Search and inspection are enabled. Scanning, movement and removal remain disabled.</div>',unsafe_allow_html=True)
-status_tab,find_tab,locations_tab=st.tabs(["Deployment status","Find Product","Locations"])
+pages=["Deployment status","Find Product","Locations"]
+requested=st.query_params.get("page","Deployment status")
+if requested not in pages: requested="Deployment status"
+page=st.radio("Navigation",pages,index=pages.index(requested),horizontal=True,label_visibility="collapsed")
+if page!=requested:
+    st.query_params["page"]=page
+    for key in ("fixture","location","area"):
+        if key in st.query_params: del st.query_params[key]
+    st.rerun()
 
-with status_tab:
+if page=="Deployment status":
     cols=st.columns(4)
     for column,(label,key) in zip(cols,(("Observations","observations"),("Active assignments","current_assignments"),("Area E boxes","storage_containers"),("Catalogue UPCs","catalogue_products"))): column.metric(label,f"{counts.get(key,0):,}")
     checks=reconciliation(); st.subheader("Relationship reconciliation"); check_cols=st.columns(3)
     for column,(label,key) in zip(check_cols,(("Assignments without catalogue data","unmapped_assignments"),("Assignments with invalid locations","invalid_locations"),("Invalid container placements","invalid_container_placements"))):
         value=checks[key]; column.metric(label,value,"OK" if value==0 else "Review required")
 
-with find_tab:
+elif page=="Find Product":
     st.subheader("Locate a product"); st.caption("Search UPC, style-colour, description, department, collection or colour.")
     with st.form("product_search"):
         search_text=st.text_input("Product search",label_visibility="collapsed",placeholder="Scan UPC or enter product details…")
@@ -109,19 +226,41 @@ with find_tab:
         st.markdown(f"### {product['description'] or 'No description'}")
         st.write(" · ".join(filter(None,[product['style_colour'],product['department'],product['collection'],product['colour']])))
         locations=product_locations(product['normalized_upc']); st.markdown(f"#### Known picking locations · {len(locations)}")
-        if locations: st.dataframe(locations,use_container_width=True,hide_index=True)
+        if locations:
+            st.dataframe(locations,use_container_width=True,hide_index=True)
+            known=[row["physical_location"] for row in locations if row.get("physical_location")]
+            st.markdown("#### Location visualization")
+            render_maps(known,known[0] if known else None,"Find Product")
+            requested_fixture=st.query_params.get("fixture")
+            if requested_fixture:
+                preview_location=st.query_params.get("location") or (known[0] if len(known)==1 else None)
+                render_compartment_grid(requested_fixture,preview_location,"Find Product")
+                if preview_location:
+                    preview_contents=location_contents(preview_location)
+                    st.markdown(f"#### Selected compartment · `{preview_location}`")
+                    if preview_contents: st.dataframe(preview_contents,use_container_width=True,hide_index=True)
+                    else: st.info("This compartment currently has no direct merchandise assignments.")
         else: st.info("This catalogue product has no active location assignment.")
     elif submitted: st.info("No catalogue products matched that search.")
 
-with locations_tab:
+elif page=="Locations":
     st.subheader("Browse storage locations"); left,right=st.columns([1,4])
-    with left: area=st.selectbox("Area",["All","A","B","C","D","E"])
+    requested_area=st.query_params.get("area")
+    area_options=["All","A","B","C","D","E"]
+    with left: area=st.selectbox("Area",area_options,index=area_options.index(requested_area) if requested_area in area_options else 0)
     with right: location_term=st.text_input("Location filter",placeholder="Location code, name or classification…")
     rows=location_search(location_term,area); st.caption(f"{len(rows)} matching locations.")
     if rows:
         choices={f"{r['location_id']} · {r['display_name'] or r['classification']}":r for r in rows}
-        selected=choices[st.selectbox("Select location",choices)]
+        labels=list(choices); requested_location=st.query_params.get("location")
+        selected_index=next((i for i,label in enumerate(labels) if choices[label]["location_id"]==requested_location),0)
+        selected=choices[st.selectbox("Select location",labels,index=selected_index)]
+        selected_id=selected["location_id"]
         st.markdown(f"### {selected['location_id']}"); st.write(f"{selected['classification']} · {selected['display_name'] or 'No display name'}")
-        contents=location_contents(selected['location_id']); st.markdown(f"#### Current merchandise · {len(contents)} distinct UPC(s)")
+        contents=location_contents(selected_id); st.markdown(f"#### Current merchandise · {len(contents)} distinct UPC(s)")
         if contents: st.dataframe(contents,use_container_width=True,hide_index=True)
         else: st.info("This location has no current merchandise assignments.")
+        st.markdown("#### Location visualization")
+        render_maps([selected_id],selected_id,"Locations")
+        requested_fixture=st.query_params.get("fixture") or fixture_id(selected_id)
+        if requested_fixture: render_compartment_grid(requested_fixture,selected_id,"Locations")
