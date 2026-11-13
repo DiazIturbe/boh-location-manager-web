@@ -4,7 +4,7 @@ This repository is the controlled web migration of BOH Location Manager V6.17.5.
 
 ## Current stage
 
-Web 0.9 provides public read-only product, location, map and report access plus
+Web 0.10 provides public read-only product, location, map and report access plus
 staff-authorized operational scanning. Exact BOH compartments and Area E boxes
 can be activated from the Scan & Update workspace. PostgreSQL remains the
 authoritative online datastore and scan observations remain auditable.
@@ -13,6 +13,10 @@ Find Product automatically displays compact fixture front views. Every known
 physical BOH compartment for the selected product is highlighted concurrently,
 grouped by fixture and side. Products stored in Area E boxes use the box's
 resolved physical host for this view.
+
+The Scan & Update merchandise panel supports confirmed **Remove selected** and
+**Clear compartment** actions. These actions deactivate current assignments and
+write separate audit events; they never delete historical scan observations.
 
 ## Security
 
@@ -37,6 +41,8 @@ Staff may choose **Remember this trusted device for 8 hours**. The browser store
 only a signed, expiring authorization token; it never stores the staff access
 code. **Lock staff session** removes that token immediately. Changing
 `STAFF_ACCESS_CODE` invalidates every previously issued trusted-device token.
+The unlock screen remains on its completed render long enough for the browser to
+persist this token before subsequent navigation.
 
 Routine compartment and clear-box changes use a localized Streamlit fragment,
 so the operational workspace refreshes without rebuilding the complete page.

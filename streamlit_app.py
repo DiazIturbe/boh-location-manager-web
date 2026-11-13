@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.9 · Persistent scanning + exact picking views"
+APP_VERSION = "Web 0.10 · Persistent scanning + assignment management"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -111,6 +111,35 @@ def record_scan(location, raw_upc, session_id):
         cursor.execute("select description,style_colour from catalogue_products where normalized_upc=%s",(code,))
         product=cursor.fetchone()
         return duplicate,code,dict(product) if product else None
+    return write_transaction(operation)
+
+def remove_assignment(location, normalized_upc, session_id):
+    """Deactivate one current assignment while preserving scans and audit history."""
+    code=normalize_upc(normalized_upc)
+    def operation(cursor):
+        cursor.execute("""select raw_upc from current_assignments
+          where location_id=%s and normalized_upc=%s and active for update""",(location,code))
+        row=cursor.fetchone()
+        if not row: return False
+        cursor.execute("""update current_assignments set active=false,updated_at=now()
+          where location_id=%s and normalized_upc=%s""",(location,code))
+        cursor.execute("""insert into assignment_events(occurred_at,location_id,upc,action_type,session_id,details)
+          values(now(),%s,%s,'REMOVE',%s,%s)""",
+          (location,row["raw_upc"] or code,session_id,f"Current assignment removed; normalized UPC {code}"))
+        return True
+    return write_transaction(operation)
+
+def clear_assignments(location, session_id):
+    """Deactivate every current assignment in a location as one audited action."""
+    def operation(cursor):
+        cursor.execute("select normalized_upc from current_assignments where location_id=%s and active for update",(location,))
+        quantity=len(cursor.fetchall())
+        if not quantity: return 0
+        cursor.execute("update current_assignments set active=false,updated_at=now() where location_id=%s and active",(location,))
+        cursor.execute("""insert into assignment_events(occurred_at,location_id,upc,action_type,session_id,details)
+          values(now(),%s,null,'CLEAR',%s,%s)""",
+          (location,session_id,f"{quantity} distinct current assignments cleared"))
+        return quantity
     return write_transaction(operation)
 
 def status():
@@ -517,6 +546,7 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
 def scan_workspace():
     """Operational workspace: rerun only this section for routine scan changes."""
     configured_code=staff_access_code()
+    just_unlocked=False
     if not staff_authorized():
         st.subheader("Staff scanning access")
         if not configured_code:
@@ -534,10 +564,13 @@ def scan_workspace():
                     cookie_manager.set(TRUST_COOKIE,trusted_session_token(expires_at),expires_at=datetime.now()+timedelta(hours=TRUST_HOURS),key="set_staff_cookie")
                     st.session_state.staff_session_remembered=True
                 st.session_state.scan_feedback="Scanning unlocked."
-                st.rerun(scope="fragment")
+                # Do not rerun here: the browser component needs this render to
+                # finish so the trusted-device cookie is actually written.
+                just_unlocked=True
             else: st.error("That access code is not valid.")
-        st.info("No data can be changed until scanning is unlocked. Do not share the staff code publicly.")
-        return
+        if not just_unlocked:
+            st.info("No data can be changed until scanning is unlocked. Do not share the staff code publicly.")
+            return
 
     top_left,top_right=st.columns([4,1])
     with top_left:
@@ -617,8 +650,55 @@ def scan_workspace():
     active=st.session_state.get("active_scan_location")
     if active:
         contents=location_contents(active); st.markdown(f"#### Compartment merchandise · {len(contents)} distinct UPC(s)")
-        if contents: st.dataframe(contents,use_container_width=True,hide_index=True,height=330)
+        if contents:
+            st.dataframe(contents,use_container_width=True,hide_index=True,height=330)
+            product_labels={
+              f"{row['description']} · {row['style_colour'] or 'No style'} · UPC {row['upc']}":row
+              for row in contents
+            }
+            selected_label=st.selectbox("Product to manage",list(product_labels),key=f"manage_product_{active}")
+            selected_product=product_labels[selected_label]
+            remove_col,clear_col,_=st.columns([1,1,3])
+            with remove_col:
+                if st.button("Remove selected",use_container_width=True,key=f"remove_{active}"):
+                    st.session_state.pending_assignment_action={
+                      "type":"REMOVE","location":active,"upc":selected_product["upc"],
+                      "description":selected_product["description"]
+                    }
+                    st.rerun(scope="fragment")
+            with clear_col:
+                if st.button("Clear compartment",use_container_width=True,key=f"clear_{active}"):
+                    st.session_state.pending_assignment_action={"type":"CLEAR","location":active,"count":len(contents)}
+                    st.rerun(scope="fragment")
         else: st.info("This destination currently has no merchandise assignments.")
+
+        pending=st.session_state.get("pending_assignment_action")
+        if pending and pending.get("location")==active:
+            if pending["type"]=="REMOVE":
+                st.warning(f"Remove **{pending['description']}** (UPC `{pending['upc']}`) from `{active}`? The scan history will be preserved.")
+            else:
+                st.warning(f"Clear all **{pending['count']} distinct UPC(s)** from `{active}`? Historical observations will be preserved.")
+            confirm_col,cancel_col,_=st.columns([1,1,3])
+            with confirm_col:
+                if st.button("Confirm",type="primary",use_container_width=True,key="confirm_assignment_action"):
+                    try:
+                        if pending["type"]=="REMOVE":
+                            changed=remove_assignment(active,pending["upc"],st.session_state.scan_session)
+                            message=(f"Removed {pending['description']} from {active}. History preserved."
+                              if changed else "That assignment was already inactive.")
+                        else:
+                            changed=clear_assignments(active,st.session_state.scan_session)
+                            message=f"Cleared {changed} distinct assignment(s) from {active}. History preserved."
+                        st.session_state.pop("pending_assignment_action",None)
+                        st.session_state.scan_feedback=message
+                        st.rerun(scope="fragment")
+                    except Exception as exc: st.error(f"No assignments were changed: {exc}")
+            with cancel_col:
+                if st.button("Cancel",use_container_width=True,key="cancel_assignment_action"):
+                    st.session_state.pop("pending_assignment_action",None)
+                    st.rerun(scope="fragment")
+        elif pending:
+            st.session_state.pop("pending_assignment_action",None)
 
 ok,message,counts=status()
 if not ok: st.error(message); st.stop()
