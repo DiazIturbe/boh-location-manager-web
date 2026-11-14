@@ -21,10 +21,12 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.12.2 · Numbered FOH reference reports"
+APP_VERSION = "Web 0.13.0 · Refined operational home"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
+LOGO_URI = "data:image/png;base64," + base64.b64encode((BASE_DIR / "assets" / "ddi_logo_transparent.png").read_bytes()).decode("ascii")
+HEADER_ART_URI = "data:image/svg+xml;base64," + base64.b64encode((BASE_DIR / "assets" / "launch_header_shelves.svg").read_bytes()).decode("ascii")
 LOCATION_RE = re.compile(r"^BOH-([ABC])-([FM]\d+)-S(\d+)-C(\d+)-L(\d+)$")
 AREA_COLOURS = {"A":"#0b5ea8", "B":"#087a49", "C":"#a20a50", "D":"#b56608", "E":"#7045a8"}
 
@@ -194,7 +196,9 @@ def status():
     try:
         row=query("""select (select count(*) from observations) observations,
           (select count(*) from current_assignments where active) current_assignments,
+          (select count(distinct location_id) from current_assignments where active) occupied_locations,
           (select count(*) from storage_containers where active) storage_containers,
+          (select count(*) from current_container_placements) placed_containers,
           (select count(*) from catalogue_products) catalogue_products""")[0]
         return True,"Connected to production copy",dict(row)
     except Exception as exc: return False,f"Connection failed: {exc}",{}
@@ -573,11 +577,22 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 [data-testid="stHeader"],header{{background:#f7f8fa!important;color:{NAVY}!important}}
 [data-testid="stToolbar"],[data-testid="stToolbar"] button{{color:{NAVY}!important}}
 [data-testid="stToolbar"] svg,header svg{{fill:{NAVY}!important;color:{NAVY}!important}}
-.boh-header{{padding:1.05rem 1.3rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.8rem}}
-.boh-kicker{{color:#526a82;font-size:.76rem;letter-spacing:.09em}}
-.boh-title{{color:{NAVY};font-size:1.7rem;font-weight:760;margin:.12rem 0}}
-.boh-subtitle{{color:#65788b}}
+.boh-header{{min-height:92px;padding:.7rem 1.15rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden}}
+.boh-brand{{display:flex;align-items:center;gap:.75rem;min-width:0;position:relative;z-index:2}}
+.boh-logo{{width:34px;height:34px;object-fit:contain;flex:0 0 auto}}
+.boh-title{{color:{NAVY};font-size:1.55rem;font-weight:780;line-height:1.12;margin:0}}
+.boh-subtitle{{color:#65788b;font-size:.9rem;margin-top:.2rem}}
+.boh-header-art{{width:min(37%,520px);height:78px;object-fit:contain;object-position:right center;align-self:flex-end}}
 .read-only{{background:#eef7f2;color:{NAVY}!important;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}
+.session-row{{display:flex;justify-content:flex-end;margin:.15rem 0 .45rem}}
+.session-pill{{display:inline-flex;align-items:center;gap:.38rem;background:white;border:1px solid #dce3e6;border-radius:999px;padding:.3rem .65rem;color:#526a82;font-size:.78rem;font-weight:750}}
+.session-pill.unlocked{{background:#eef7f2;border-color:#b9decd;color:{GREEN}}}.session-pill svg{{width:15px;height:15px;stroke:currentColor}}
+.home-label{{color:#526a82;font-size:.72rem;font-weight:800;letter-spacing:.09em;margin:.55rem 0 .35rem}}
+.home-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin:.75rem 0}}
+.home-metric{{background:white;border:1px solid #dce3e6;border-radius:10px;padding:.72rem .8rem;display:flex;align-items:center;gap:.68rem;min-height:82px}}
+.home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
+.home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
+.data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
 h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
@@ -602,9 +617,13 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   .block-container{{padding:.65rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{padding:.75rem .85rem!important;border-radius:10px!important;margin-bottom:.6rem!important}}
-  .boh-kicker{{font-size:.64rem!important;letter-spacing:.07em!important}}
   .boh-title{{font-size:1.32rem!important;line-height:1.18!important;margin:.18rem 0!important}}
   .boh-subtitle{{font-size:.88rem!important;line-height:1.35!important}}
+  .boh-logo{{width:29px!important;height:29px!important}}
+  .boh-header-art{{display:none!important}}
+  .home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.5rem!important}}
+  .home-metric{{min-height:72px!important;padding:.6rem!important}}
+  .home-metric svg{{width:24px!important;height:24px!important}}
   .read-only{{font-size:.88rem!important;line-height:1.38!important;padding:.65rem .75rem!important}}
   h1{{font-size:1.7rem!important}} h2{{font-size:1.45rem!important}} h3{{font-size:1.2rem!important}}
   [data-testid="stRadio"] div[role="radiogroup"]{{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.35rem!important}}
@@ -615,7 +634,7 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   .floor-svg,.foh-svg{{max-height:none!important;border-radius:10px!important}}
 }}
 </style>
-<section class="boh-header"><div class="boh-kicker">ONLINE STAGING ENVIRONMENT</div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management · {APP_VERSION}</div></section>""",unsafe_allow_html=True)
+<section class="boh-header"><div class="boh-brand"><img class="boh-logo" src="{LOGO_URI}" alt=""><div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management</div></div></div><img class="boh-header-art" src="{HEADER_ART_URI}" alt="Stylised storage shelving"></section>""",unsafe_allow_html=True)
 
 @st.fragment
 def scan_workspace():
@@ -826,23 +845,48 @@ ok,message,counts=status()
 if not ok: st.error(message); st.stop()
 if "scan_session" not in st.session_state: st.session_state.scan_session="WEB-"+uuid.uuid4().hex
 restore_trusted_session()
-mode_text="Staff scanning enabled" if staff_authorized() else "Public reference mode"
-st.markdown(f'<div class="read-only"><b>{mode_text}.</b> Browsing, maps and reports are available. Operational scans require staff authorization and are written to PostgreSQL audit history.</div>',unsafe_allow_html=True)
-pages=["Deployment status","Find Product","Scan & Update","Locations","Reports"]
-requested=st.query_params.get("page","Deployment status")
-if requested not in pages: requested="Deployment status"
+is_authorized=staff_authorized()
+session_icon=(
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 7.7-1.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+  if is_authorized else
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+)
+session_text="Scanning unlocked" if is_authorized else "Scanning locked"
+session_class="session-pill unlocked" if is_authorized else "session-pill"
+st.markdown(f'<div class="session-row"><span class="{session_class}">{session_icon}{session_text}</span></div>',unsafe_allow_html=True)
+pages=["Home","Find Product","Scan & Update","Locations","Reports"]
+requested=st.query_params.get("page","Home")
+if requested=="Deployment status": requested="Home"
+if requested not in pages: requested="Home"
 page=st.radio("Navigation",pages,index=pages.index(requested),horizontal=True,label_visibility="collapsed")
 if page!=requested:
     st.query_params["page"]=page
     for key in ("fixture","location","area"):
         if key in st.query_params: del st.query_params[key]
 
-if page=="Deployment status":
-    cols=st.columns(4)
-    for column,(label,key) in zip(cols,(("Observations","observations"),("Active assignments","current_assignments"),("Area E boxes","storage_containers"),("Catalogue UPCs","catalogue_products"))): column.metric(label,f"{counts.get(key,0):,}")
-    checks=reconciliation(); st.subheader("Relationship reconciliation"); check_cols=st.columns(3)
-    for column,(label,key) in zip(check_cols,(("Assignments without catalogue data","unmapped_assignments"),("Assignments with invalid locations","invalid_locations"),("Invalid container placements","invalid_container_placements"))):
-        value=checks[key]; column.metric(label,value,"OK" if value==0 else "Review required")
+if page=="Home":
+    st.markdown('<div class="home-label">QUICK ACTIONS</div>',unsafe_allow_html=True)
+    find_col,scan_col,locations_col=st.columns(3)
+    with find_col:
+        if st.button("Find merchandise",icon=":material/search:",use_container_width=True,key="home_find"):
+            st.query_params["page"]="Find Product"; st.rerun()
+    with scan_col:
+        if st.button("Scan & update",icon=":material/barcode_scanner:",type="primary",use_container_width=True,key="home_scan"):
+            st.query_params["page"]="Scan & Update"; st.rerun()
+    with locations_col:
+        if st.button("Browse locations",icon=":material/location_on:",use_container_width=True,key="home_locations"):
+            st.query_params["page"]="Locations"; st.rerun()
+
+    checks=reconciliation()
+    review_count=sum(int(checks.get(key,0) or 0) for key in ("unmapped_assignments","invalid_locations","invalid_container_placements"))
+    health_class="data-health review" if review_count else "data-health"
+    health_text=(f"{review_count} record{'s' if review_count!=1 else ''} require review" if review_count else "All checks passed")
+    st.markdown(f'''<div class="home-metrics">
+      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 20V7l8-3 8 3v13M8 20v-8h8v8M3 20h18"/></svg><div><span>Occupied locations</span><strong>{counts.get("occupied_locations",0):,}</strong></div></div>
+      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M7 4v4M12 10v4M17 16v4"/></svg><div><span>Active assignments</span><strong>{counts.get("current_assignments",0):,}</strong></div></div>
+      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4Zm0 0v8l8 4 8-4V8M12 12v8"/></svg><div><span>Placed clear boxes</span><strong>{counts.get("placed_containers",0):,}</strong></div></div>
+      <div class="home-metric warning"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5"/></svg><div><span>Needs review</span><strong>{review_count:,}</strong></div></div>
+    </div><div class="{health_class}"><b>Data health</b> · {health_text}</div>''',unsafe_allow_html=True)
 
 elif page=="Find Product":
     st.subheader("Locate a product"); st.caption("Search UPC, style-colour, description, department, collection or colour.")
