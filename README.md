@@ -4,7 +4,7 @@ This repository is the controlled web migration of BOH Location Manager V6.17.5.
 
 ## Current stage
 
-Web 0.10.1 provides public read-only product, location, map and report access plus
+Web 0.12 provides public read-only product, location, map and report access plus
 staff-authorized operational scanning. Exact BOH compartments and Area E boxes
 can be activated from the Scan & Update workspace. PostgreSQL remains the
 authoritative online datastore and scan observations remain auditable.
@@ -19,6 +19,18 @@ The Scan & Update merchandise panel supports confirmed **Remove selected** and
 write separate audit events; they never delete historical scan observations.
 All printable Location & Contents report scopes use safely bound PostgreSQL
 filters, including BOH, FOH, Area E and individual-location reports.
+
+When an Area E box is the active scanning destination, staff can now select an
+exact BOH compartment and **Place box here** or **Move box here**. The box's
+merchandise remains assigned to the logical container while its physical host
+is updated separately. **Mark box unplaced** removes only its current physical
+placement. Every placement change is persistent and recorded in
+`container_placement_events`.
+
+Area D printouts now use the same contents-first approach as Area E sheets.
+They begin with an FOH map and occupied-position directory, followed by one
+mapped merchandise sheet per occupied FOH position. Barcode blocks have been
+removed from the Area D report.
 
 ## Security
 

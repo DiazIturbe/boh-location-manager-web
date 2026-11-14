@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.10.1 · Persistent scanning + reliable reports"
+APP_VERSION = "Web 0.12 · Clear-box placement + mapped FOH reports"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -140,6 +140,54 @@ def clear_assignments(location, session_id):
           values(now(),%s,null,'CLEAR',%s,%s)""",
           (location,session_id,f"{quantity} distinct current assignments cleared"))
         return quantity
+    return write_transaction(operation)
+
+def container_placement(container_id):
+    """Return the direct parent and resolved physical host of an Area E box."""
+    rows=query("""with recursive chain(container_id,parent_type,parent_id,depth) as (
+      select container_id,parent_type,parent_id,1 from current_container_placements where container_id=%s
+      union all
+      select cp.container_id,cp.parent_type,cp.parent_id,chain.depth+1
+      from chain join current_container_placements cp
+        on chain.parent_type='CONTAINER' and cp.container_id=chain.parent_id
+      where chain.depth<20)
+      select (select parent_type from chain order by depth limit 1) parent_type,
+             (select parent_id from chain order by depth limit 1) parent_id,
+             (select parent_id from chain where parent_type='LOCATION' order by depth limit 1) physical_host""",(container_id,))
+    return dict(rows[0]) if rows else {"parent_type":None,"parent_id":None,"physical_host":None}
+
+def place_container(container_id, destination, session_id):
+    """Place or move a registered Area E box into an exact fixed location."""
+    def operation(cursor):
+        cursor.execute("select 1 from storage_containers where container_id=%s and active for update",(container_id,))
+        if not cursor.fetchone(): raise ValueError("The selected Area E box is not active.")
+        cursor.execute("select 1 from location_metadata where location_id=%s and active",(destination,))
+        if not cursor.fetchone(): raise ValueError("Select an exact active storage compartment.")
+        cursor.execute("select parent_type,parent_id from current_container_placements where container_id=%s for update",(container_id,))
+        previous=cursor.fetchone(); action="MOVE" if previous else "PLACE"
+        if previous and previous["parent_type"]=="LOCATION" and previous["parent_id"]==destination: return "UNCHANGED"
+        detail=(f"{previous['parent_id']} → {destination}" if previous and previous["parent_id"] else f"Placed in {destination}")
+        cursor.execute("""insert into current_container_placements(container_id,parent_type,parent_id,updated_at)
+          values(%s,'LOCATION',%s,now()) on conflict(container_id) do update set
+          parent_type=excluded.parent_type,parent_id=excluded.parent_id,updated_at=excluded.updated_at""",(container_id,destination))
+        cursor.execute("""insert into container_placement_events
+          (occurred_at,container_id,parent_type,parent_id,action_type,session_id,details)
+          values(now(),%s,'LOCATION',%s,%s,%s,%s)""",(container_id,destination,action,session_id,detail))
+        return action
+    return write_transaction(operation)
+
+def unplace_container(container_id, session_id):
+    """Remove a box's current placement while retaining contents and history."""
+    def operation(cursor):
+        cursor.execute("select parent_type,parent_id from current_container_placements where container_id=%s for update",(container_id,))
+        previous=cursor.fetchone()
+        if not previous: return False
+        cursor.execute("delete from current_container_placements where container_id=%s",(container_id,))
+        cursor.execute("""insert into container_placement_events
+          (occurred_at,container_id,parent_type,parent_id,action_type,session_id,details)
+          values(now(),%s,'UNPLACED',null,'UNPLACE',%s,%s)""",
+          (container_id,session_id,f"Removed from {previous['parent_id']}"))
+        return True
     return write_transaction(operation)
 
 def status():
@@ -309,7 +357,7 @@ def code128_svg(payload):
     return f'<svg class="barcode" viewBox="0 0 {x+10} 32">'+''.join(bars)+'</svg>'
 
 def latest_storage_report_html(scope, rows):
-    """Staff-ready V6.17-style sheets: front views, compact contents, and FOH scan cards."""
+    """Staff-ready sheets: BOH front views and mapped Area D/E contents."""
     generated=__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')
     grouped={}; foh=[]; boxes=[]
     for row in rows:
@@ -317,7 +365,7 @@ def latest_storage_report_html(scope, rows):
         if parts: grouped.setdefault((parts['area'],parts['fixture'],parts['side']),[]).append(row)
         elif loc.startswith('FOH-D-'): foh.append(row)
         elif loc.startswith('E-B'): boxes.append(row)
-    css='''<style>@page{size:letter landscape;margin:8mm}:root{--navy:#23384b;--green:#176d52;--border:#dce3e6}*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:var(--navy);font:10px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial}.cover,.page{padding:9mm;max-width:280mm;margin:8px auto;background:#fff}.cover{border-top:7px solid var(--green)}.page{break-after:page}.head{display:flex;justify-content:space-between;align-items:center;padding:9px 13px;border-left:7px solid var(--area);background:var(--tint);border-radius:0 9px 9px 0}.head h2,.head p{margin:2px 0}.route{font:700 10px ui-monospace;padding:7px;background:#fff;border:1px solid #ccd6db;border-radius:6px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:8px 0}.kpis div{padding:7px;border:1px solid var(--border);border-radius:7px}.kpis strong{display:block;font-size:17px}.kpis span{font-size:8px;color:#64748b;text-transform:uppercase}.front{border-collapse:separate;border-spacing:4px;width:100%}.front td{height:15mm;padding:5px;border:1px solid var(--border);border-radius:6px;vertical-align:top}.front th{text-align:left;color:#64748b}.collection{display:block;color:var(--area);font-weight:800}.count{font-size:8px;color:#64748b}.contents{width:100%;border-collapse:collapse;margin-top:8px}.contents th,.contents td{padding:4px 5px;border-bottom:1px solid var(--border);text-align:left}.contents th{background:#edf1f2}.contents tr:nth-child(even){background:#f8fafb}.bin{font-weight:800;color:var(--area)}.area-a{--area:#175f9e;--tint:#eaf4fc}.area-b{--area:#18764b;--tint:#edf7f1}.area-c{--area:#9d174d;--tint:#faedf3}.area-d{--area:#b56608;--tint:#fff4df}.area-e{--area:#7045a8;--tint:#f1ecfb}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.card{padding:7px;border:1px solid #e4c48d;border-radius:7px;break-inside:avoid}.card h3{margin:0;color:#a45d07;font-size:18px}.barcode{display:block;width:100%;height:9mm;fill:#17212b}.code{font:7px ui-monospace}.empty{color:#9aa5aa;font-style:italic}@media print{body{background:#fff}.cover,.page{margin:0;max-width:none;box-shadow:none}.cover{break-after:page}thead{display:table-header-group}tr,.card{break-inside:avoid}}</style>'''
+    css='''<style>@page{size:letter landscape;margin:8mm}:root{--navy:#23384b;--green:#176d52;--border:#dce3e6}*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:var(--navy);font:10px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial}.cover,.page{padding:9mm;max-width:280mm;margin:8px auto;background:#fff}.cover{border-top:7px solid var(--green)}.page{break-after:page}.head{display:flex;justify-content:space-between;align-items:center;padding:9px 13px;border-left:7px solid var(--area);background:var(--tint);border-radius:0 9px 9px 0}.head h2,.head p{margin:2px 0}.route{font:700 10px ui-monospace;padding:7px;background:#fff;border:1px solid #ccd6db;border-radius:6px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:8px 0}.kpis div{padding:7px;border:1px solid var(--border);border-radius:7px}.kpis strong{display:block;font-size:17px}.kpis span{font-size:8px;color:#64748b;text-transform:uppercase}.front{border-collapse:separate;border-spacing:4px;width:100%}.front td{height:15mm;padding:5px;border:1px solid var(--border);border-radius:6px;vertical-align:top}.front th{text-align:left;color:#64748b}.collection{display:block;color:var(--area);font-weight:800}.count{font-size:8px;color:#64748b}.contents{width:100%;border-collapse:collapse;margin-top:8px}.contents th,.contents td{padding:4px 5px;border-bottom:1px solid var(--border);text-align:left}.contents th{background:#edf1f2}.contents tr:nth-child(even){background:#f8fafb}.bin{font-weight:800;color:var(--area)}.area-a{--area:#175f9e;--tint:#eaf4fc}.area-b{--area:#18764b;--tint:#edf7f1}.area-c{--area:#9d174d;--tint:#faedf3}.area-d{--area:#b56608;--tint:#fff4df}.area-e{--area:#7045a8;--tint:#f1ecfb}.code{font:7px ui-monospace}.empty{color:#9aa5aa;font-style:italic}.foh-sheet{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.25fr);gap:10px;align-items:start;margin-top:9px}.foh-map{padding:7px;border:1px solid #e4c48d;border-radius:8px;background:#fffcf5}.foh-map svg{display:block;width:100%;max-height:150mm}.position-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:8px}.position-summary div{padding:8px;border:1px solid var(--border);border-radius:7px}.position-summary strong{display:block;font-size:18px;color:var(--area)}.position-directory{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.position-chip{border:1px solid #e4c48d;border-left:5px solid var(--area);border-radius:6px;padding:6px;break-inside:avoid}.position-chip b{font-size:13px;color:var(--area)}@media print{body{background:#fff}.cover,.page{margin:0;max-width:none;box-shadow:none}.cover{break-after:page}thead{display:table-header-group}tr,.position-chip{break-inside:avoid}}</style>'''
     sections=[]
     for (area,fixture,side),items in sorted(grouped.items()):
         locations=fixture_locations(f'{area}-{fixture}'); parsed=[location_parts(x['location_id']) for x in locations]; cols=sorted({int(x['column']) for x in parsed}); levels=sorted({int(x['level']) for x in parsed},reverse=True)
@@ -336,14 +384,25 @@ def latest_storage_report_html(scope, rows):
             p=location_parts(row['location']); details.append(f'<tr><td class="bin">C{p["column"]} · L{int(p["level"]):02d}</td><td>{html.escape(str(row["collection"]))}</td><td>{html.escape(str(row["description"]))}</td><td>{html.escape(str(row["style_colour"]))}</td><td class="code">{html.escape(str(row["upc"]))}</td></tr>')
         occupied=len(byloc); sections.append(f'<section class="page area-{area.lower()}"><div class="head"><div><small>BOH STORAGE SHEET</small><h2>Area {area} · {fixture} · Side {side}</h2><p>Collections and merchandise by compartment</p></div><div class="route">BOH-{area}-{fixture}-S{side}</div></div><div class="kpis"><div><strong>{occupied}</strong><span>Occupied</span></div><div><strong>{len(locations)-occupied}</strong><span>Empty</span></div><div><strong>{len({r["upc"] for r in items})}</strong><span>Distinct UPCs</span></div><div><strong>{len({r["collection"] for r in items if r["collection"]!="—"})}</strong><span>Collections</span></div></div><table class="front"><thead><tr><th>Level</th>'+''.join(f'<th>C{x}</th>' for x in cols)+'</tr></thead><tbody>'+''.join(cells)+'</tbody></table><table class="contents"><thead><tr><th>Compartment</th><th>Collection</th><th>Description</th><th>Style–Colour</th><th>UPC</th></tr></thead><tbody>'+''.join(details)+'</tbody></table></section>')
     if foh:
-        cards=[]
         bypos={}
         for row in foh: bypos.setdefault(row['location'],[]).append(row)
-        all_positions=[f'FOH-D-P{i:02d}' for i in range(1,64)]
-        for loc in all_positions:
-            products=bypos.get(loc,[]); number=loc.rsplit('P',1)[1]; collections=' · '.join(sorted({r['collection'] for r in products if r['collection']!='—'})) or 'Available'; descriptions=' · '.join(dict.fromkeys(str(r['description']) for r in products))
-            cards.append(f'<div class="card"><h3>P{number}</h3><b>{html.escape(collections)}</b><p>{html.escape(descriptions[:110])}</p>{code128_svg("LOC:"+loc)}<span class="code">{loc}</span></div>')
-        for start in range(0,len(cards),16): sections.append('<section class="page area-d"><div class="head"><div><small>FOH CONTENTS + SCAN DIRECTORY</small><h2>Area D · Positions and Merchandise</h2><p>Review contents, then scan the location barcode.</p></div></div><div class="cards">'+''.join(cards[start:start+16])+'</div></section>')
+        occupied=sorted(bypos)
+        distinct_upcs=len({row['upc'] for row in foh})
+        collections=sorted({row['collection'] for row in foh if row['collection']!='—'})
+        overview_map=foh_map_svg(occupied,None,"Reports",show_active_labels=False)
+        directory=[]
+        for loc in occupied:
+            products=bypos[loc]; number=loc.rsplit('P',1)[1]
+            names=' · '.join(sorted({str(row['collection']) for row in products if row['collection']!='—'})) or 'Unmapped merchandise'
+            directory.append(f'<div class="position-chip"><b>P{number}</b><br>{len(products)} distinct UPCs<br>{html.escape(names)}</div>')
+        sections.append(f'<section class="page area-d"><div class="head"><div><small>FOH POSITION DIRECTORY</small><h2>Area D · Current Contents</h2><p>Occupied store positions and their merchandise</p></div><div class="route">{len(occupied)} OCCUPIED</div></div><div class="foh-sheet"><div class="foh-map">{overview_map}</div><div><div class="position-summary"><div><strong>{len(occupied)}</strong>Occupied positions</div><div><strong>{distinct_upcs}</strong>Distinct UPCs</div><div><strong>{len(collections)}</strong>Collections</div></div><div class="position-directory">{"".join(directory)}</div></div></div></section>')
+        for loc in occupied:
+            products=sorted(bypos[loc],key=lambda row:(str(row['collection']),str(row['description']),str(row['style_colour'])))
+            number=loc.rsplit('P',1)[1]
+            position_map=foh_map_svg([loc],loc,"Reports")
+            detail=''.join(f'<tr><td>{html.escape(str(row["collection"]))}</td><td>{html.escape(str(row["description"]))}</td><td>{html.escape(str(row["style_colour"]))}</td><td class="code">{html.escape(str(row["upc"]))}</td></tr>' for row in products)
+            position_collections=len({row['collection'] for row in products if row['collection']!='—'})
+            sections.append(f'<section class="page area-d"><div class="head"><div><small>FOH POSITION CONTENTS SHEET</small><h2>Area D · Position P{number}</h2><p>Current merchandise at this store position</p></div><div class="route">P{number}</div></div><div class="foh-sheet"><div class="foh-map">{position_map}</div><div><div class="position-summary"><div><strong>{len(products)}</strong>Distinct UPCs</div><div><strong>{position_collections}</strong>Collections</div><div><strong>P{number}</strong>Store position</div></div><table class="contents"><thead><tr><th>Collection</th><th>Description</th><th>Style–Colour</th><th>UPC</th></tr></thead><tbody>{detail}</tbody></table></div></div></section>')
     if boxes:
         bybox={}
         for row in boxes: bybox.setdefault(row['location'],[]).append(row)
@@ -394,7 +453,7 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
     out.append('</svg>')
     return ''.join(out)
 
-def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"):
+def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations",show_active_labels=True):
     config=MAP_CONFIG["foh"]; canvas=config["canvas"]
     highlighted=set(highlight_locations); out=[f'<svg class="foh-svg" viewBox="0 0 {canvas["width"]} {canvas["height"]}" role="img" aria-label="Interactive Area D store map">',
       '<rect x="8" y="8" width="744" height="884" rx="16" fill="#fffcf5" stroke="#5d6870" stroke-width="3"/>']
@@ -407,7 +466,7 @@ def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
         colour = "#176d52" if active else AREA_COLOURS["D"]
         href=f'?page={quote(page)}&area=D&location={quote(location)}'
         out.append(f'<a href="{href}" target="_self"><circle class="map-dot" cx="{position["x"]}" cy="{position["y"]}" r="{13 if active else 9}" fill="{colour}" stroke="white" stroke-width="3"/>')
-        if active: out.append(f'<text x="{position["x"]+16}" y="{position["y"]-12}" fill="{colour}" font-size="15" font-weight="800">{html.escape(position["fixture"])}</text>')
+        if active and show_active_labels: out.append(f'<text x="{position["x"]+16}" y="{position["y"]-12}" fill="{colour}" font-size="15" font-weight="800">{html.escape(position["fixture"])}</text>')
         out.append('</a>')
     out.append(f'<text x="380" y="34" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="19" font-weight="800">AREA D · FOH STORAGE</text>')
     out.append(f'<text x="380" y="880" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="17" font-weight="800">STORE ENTRANCE</text></svg>')
@@ -465,7 +524,7 @@ def render_product_front_views(highlight_locations):
         with columns[index % len(columns)]:
             st.markdown(product_front_view_html(fid,highlight_locations),unsafe_allow_html=True)
 
-def render_compartment_grid(fid, selected_location=None, page="Locations",activate_scan=False):
+def render_compartment_grid(fid, selected_location=None, page="Locations",activate_scan=False,selection_key=None):
     rows=fixture_locations(fid)
     parsed=[(row,location_parts(row["location_id"])) for row in rows]
     parsed=[item for item in parsed if item[1]]
@@ -488,14 +547,17 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
             if code in by_code:
                 label="ACTIVE" if code==selected_location else "Select"
                 if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
-                    if activate_scan:
+                    if selection_key:
+                        st.session_state[selection_key]=code
+                        st.rerun(scope="fragment")
+                    elif activate_scan:
                         st.session_state.active_scan_location=code
                         st.session_state.scan_feedback=f"Active destination changed to {code}."
                         st.rerun(scope="fragment")
                     else:
                         st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
             else: cell.write("—")
-    behaviour=("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination.")
+    behaviour=("Click an exact cell to choose it as the box's physical host." if selection_key else ("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination."))
     st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
 
 st.markdown(f"""<style>
@@ -631,6 +693,15 @@ def scan_workspace():
             except ValueError as exc: st.error(str(exc))
             except Exception as exc: st.error(f"The scan was not saved: {exc}")
 
+    active=st.session_state.get("active_scan_location")
+    if active and active.startswith("E-B") and st.session_state.get("box_placement_context")!=active:
+        initial_placement=container_placement(active)
+        initial_host=initial_placement.get("physical_host")
+        st.session_state.box_placement_context=active
+        st.session_state.box_host_destination=initial_host
+        initial_fixture=fixture_id(initial_host) if initial_host else None
+        if initial_fixture: st.session_state.scan_fixture_detail=initial_fixture
+
     left,right=st.columns([1.08,1])
     with left:
         st.markdown("#### Select a fixture or FOH position")
@@ -642,8 +713,45 @@ def scan_workspace():
                 st.session_state.scan_fixture_detail=fixture_id(active) if fixture_id(active) in fixture_ids else fixture_ids[0]
             requested_fixture=st.selectbox("Fixture detail",fixture_ids,key="scan_fixture_detail")
         else: requested_fixture=None
-        if requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update",activate_scan=True)
-        elif active and active.startswith("E-B"): st.info("Area E container is the logical scan destination. Its physical host remains unchanged.")
+        if active and active.startswith("E-B"):
+            placement=container_placement(active)
+            current_host=placement.get("physical_host")
+            st.markdown(f"#### Place or move `{active}`")
+            st.write(f"Current physical host: `{current_host or 'Unplaced'}`")
+            chosen_host=st.session_state.get("box_host_destination")
+            if requested_fixture:
+                render_compartment_grid(requested_fixture,chosen_host,"Scan & Update",selection_key="box_host_destination")
+            if chosen_host:
+                st.caption(f"Selected destination: {chosen_host}")
+                place_col,unplace_col=st.columns(2)
+                with place_col:
+                    verb="Move" if current_host else "Place"
+                    if st.button(f"{verb} box here",type="primary",use_container_width=True,key=f"place_{active}"):
+                        try:
+                            result=place_container(active,chosen_host,st.session_state.scan_session)
+                            message=(f"{active} is already stored at {chosen_host}." if result=="UNCHANGED" else f"{active} placed at {chosen_host}. Box contents remain assigned to the box.")
+                            st.session_state.scan_feedback=message
+                            st.rerun(scope="fragment")
+                        except Exception as exc: st.error(f"The box was not moved: {exc}")
+                with unplace_col:
+                    if current_host and st.button("Mark box unplaced",use_container_width=True,key=f"unplace_{active}"):
+                        st.session_state.pending_box_unplace=active
+                        st.rerun(scope="fragment")
+            if st.session_state.get("pending_box_unplace")==active:
+                st.warning(f"Mark `{active}` as unplaced? Its merchandise will remain assigned to the box and placement history will be preserved.")
+                confirm_col,cancel_col=st.columns(2)
+                with confirm_col:
+                    if st.button("Confirm unplace",type="primary",use_container_width=True):
+                        changed=unplace_container(active,st.session_state.scan_session)
+                        st.session_state.pop("pending_box_unplace",None)
+                        st.session_state.pop("box_host_destination",None)
+                        st.session_state.scan_feedback=(f"{active} marked unplaced. Contents preserved." if changed else f"{active} was already unplaced.")
+                        st.rerun(scope="fragment")
+                with cancel_col:
+                    if st.button("Cancel",use_container_width=True,key="cancel_box_unplace"):
+                        st.session_state.pop("pending_box_unplace",None)
+                        st.rerun(scope="fragment")
+        elif requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update",activate_scan=True)
         else: st.info("Choose a BOH fixture on the map, then click its exact compartment.")
         boxes=location_search("","E")
         if boxes:
@@ -651,6 +759,7 @@ def scan_workspace():
             selected_box=st.selectbox("Area E clear-box destination",box_ids,index=box_ids.index(active) if active in box_ids else 0)
             if st.button("Activate selected clear box",use_container_width=True):
                 st.session_state.active_scan_location=selected_box
+                st.session_state.pop("box_host_destination",None)
                 st.session_state.scan_feedback=f"Active destination changed to {selected_box}."
                 st.rerun(scope="fragment")
     active=st.session_state.get("active_scan_location")
@@ -777,13 +886,24 @@ elif page=="Locations":
         selected=choices[st.selectbox("Select location",labels,index=selected_index)]
         selected_id=selected["location_id"]
         st.markdown(f"### {selected['location_id']}"); st.write(f"{selected['classification']} · {selected['display_name'] or 'No display name'}")
+        visual_location=selected_id
+        if selected_id.startswith("E-B"):
+            placement=container_placement(selected_id)
+            direct_parent=placement.get("parent_id")
+            physical_host=placement.get("physical_host")
+            st.markdown(f"**Box placement:** `{direct_parent or 'Unplaced'}`")
+            if physical_host:
+                st.caption(f"Resolved physical host: {physical_host}. The map and grid below show the box's current shelf while its merchandise remains assigned to {selected_id}.")
+                visual_location=physical_host
+            else:
+                st.caption("This box does not currently have a physical host. Activate it in Scan & Update to place it in an exact BOH compartment.")
         contents=location_contents(selected_id); st.markdown(f"#### Current merchandise · {len(contents)} distinct UPC(s)")
         if contents: st.dataframe(contents,use_container_width=True,hide_index=True)
         else: st.info("This location has no current merchandise assignments.")
         st.markdown("#### Location visualization")
-        render_maps([selected_id],selected_id,"Locations")
-        requested_fixture=st.query_params.get("fixture") or fixture_id(selected_id)
-        if requested_fixture: render_compartment_grid(requested_fixture,selected_id,"Locations")
+        render_maps([visual_location] if visual_location else [],visual_location,"Locations")
+        requested_fixture=st.query_params.get("fixture") or fixture_id(visual_location)
+        if requested_fixture: render_compartment_grid(requested_fixture,visual_location,"Locations")
 
 elif page=="Reports":
     st.subheader("Printable storage maps and operational reports")
