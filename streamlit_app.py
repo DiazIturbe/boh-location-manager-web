@@ -25,8 +25,17 @@ APP_VERSION = "Web 0.13.0 · Refined operational home"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
-LOGO_URI = "data:image/png;base64," + base64.b64encode((BASE_DIR / "assets" / "ddi_logo_transparent.png").read_bytes()).decode("ascii")
-HEADER_ART_URI = "data:image/svg+xml;base64," + base64.b64encode((BASE_DIR / "assets" / "launch_header_shelves.svg").read_bytes()).decode("ascii")
+
+def asset_data_uri(relative_path, mime_type):
+    """Return an embedded asset without allowing optional artwork to stop startup."""
+    path=BASE_DIR / relative_path
+    if not path.is_file(): return ""
+    return f"data:{mime_type};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+LOGO_URI = asset_data_uri("assets/ddi_logo_transparent.png", "image/png")
+HEADER_ART_URI = asset_data_uri("assets/launch_header_shelves.svg", "image/svg+xml")
+LOGO_HTML = f'<img class="boh-logo" src="{LOGO_URI}" alt="">' if LOGO_URI else ""
+HEADER_ART_HTML = f'<img class="boh-header-art" src="{HEADER_ART_URI}" alt="Stylised storage shelving">' if HEADER_ART_URI else ""
 LOCATION_RE = re.compile(r"^BOH-([ABC])-([FM]\d+)-S(\d+)-C(\d+)-L(\d+)$")
 AREA_COLOURS = {"A":"#0b5ea8", "B":"#087a49", "C":"#a20a50", "D":"#b56608", "E":"#7045a8"}
 
@@ -634,7 +643,7 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   .floor-svg,.foh-svg{{max-height:none!important;border-radius:10px!important}}
 }}
 </style>
-<section class="boh-header"><div class="boh-brand"><img class="boh-logo" src="{LOGO_URI}" alt=""><div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management</div></div></div><img class="boh-header-art" src="{HEADER_ART_URI}" alt="Stylised storage shelving"></section>""",unsafe_allow_html=True)
+<section class="boh-header"><div class="boh-brand">{LOGO_HTML}<div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
 
 @st.fragment
 def scan_workspace():
