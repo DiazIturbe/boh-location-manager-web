@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.12.1 · Compact mapped FOH reports"
+APP_VERSION = "Web 0.12.2 · Numbered FOH reference reports"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -389,7 +389,7 @@ def latest_storage_report_html(scope, rows):
         occupied=sorted(bypos)
         distinct_upcs=len({row['upc'] for row in foh})
         collections=sorted({row['collection'] for row in foh if row['collection']!='—'})
-        overview_map=foh_map_svg(occupied,None,"Reports",show_active_labels=False)
+        overview_map=foh_map_svg(occupied,None,"Reports",show_active_labels=False,show_position_numbers=True)
         directory=[]
         for loc in occupied:
             products=bypos[loc]; number=loc.rsplit('P',1)[1]
@@ -456,7 +456,7 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
     out.append('</svg>')
     return ''.join(out)
 
-def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations",show_active_labels=True):
+def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations",show_active_labels=True,show_position_numbers=False):
     config=MAP_CONFIG["foh"]; canvas=config["canvas"]
     highlighted=set(highlight_locations); out=[f'<svg class="foh-svg" viewBox="0 0 {canvas["width"]} {canvas["height"]}" role="img" aria-label="Interactive Area D store map">',
       '<rect x="8" y="8" width="744" height="884" rx="16" fill="#fffcf5" stroke="#5d6870" stroke-width="3"/>']
@@ -468,8 +468,12 @@ def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
         location=position["location_id"]; active=location in highlighted or location==selected_location
         colour = "#176d52" if active else AREA_COLOURS["D"]
         href=f'?page={quote(page)}&area=D&location={quote(location)}'
-        out.append(f'<a href="{href}" target="_self"><circle class="map-dot" cx="{position["x"]}" cy="{position["y"]}" r="{13 if active else 9}" fill="{colour}" stroke="white" stroke-width="3"/>')
-        if active and show_active_labels: out.append(f'<text x="{position["x"]+16}" y="{position["y"]-12}" fill="{colour}" font-size="15" font-weight="800">{html.escape(position["fixture"])}</text>')
+        marker_radius=15 if active else (13 if show_position_numbers else 9)
+        out.append(f'<a href="{href}" target="_self"><circle class="map-dot" cx="{position["x"]}" cy="{position["y"]}" r="{marker_radius}" fill="{colour}" stroke="white" stroke-width="3"/>')
+        if show_position_numbers:
+            out.append(f'<text x="{position["x"]}" y="{position["y"]+3.4}" text-anchor="middle" fill="white" font-size="9.5" font-weight="850" pointer-events="none">{html.escape(position["fixture"])}</text>')
+        elif active and show_active_labels:
+            out.append(f'<text x="{position["x"]+16}" y="{position["y"]-12}" fill="{colour}" font-size="15" font-weight="800">{html.escape(position["fixture"])}</text>')
         out.append('</a>')
     out.append(f'<text x="380" y="34" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="19" font-weight="800">AREA D · FOH STORAGE</text>')
     out.append(f'<text x="380" y="880" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="17" font-weight="800">STORE ENTRANCE</text></svg>')
