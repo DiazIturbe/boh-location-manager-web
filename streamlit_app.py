@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.5 · Mobile fixture face highlighting"
+APP_VERSION = "Web 0.14.7 · Reliable two-sided mobile fixtures"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -36,10 +36,17 @@ def map_overlay_css():
         top=100*fixture["y"]/canvas["height"]
         width=100*fixture["width"]/canvas["width"]
         height=100*fixture["height"]/canvas["height"]
-        rules.append(
-          f'.st-key-map_fixture_{safe_id}{{position:absolute!important;left:{left:.3f}%!important;top:{top:.3f}%!important;width:{width:.3f}%!important;height:{height:.3f}%!important;z-index:8!important;opacity:.001!important;margin:0!important}}'
-          f'.st-key-map_fixture_{safe_id} [data-testid="stButton"],.st-key-map_fixture_{safe_id} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
-        )
+        if str(fixture.get("label","")).upper().startswith("M"):
+            for side,side_left in (("2",left),("1",left+width/2)):
+                rules.append(
+                  f'.st-key-map_fixture_{safe_id}_S{side}{{position:absolute!important;left:{side_left:.3f}%!important;top:{top:.3f}%!important;width:{width/2:.3f}%!important;height:{height:.3f}%!important;z-index:12!important;opacity:.001!important;margin:0!important;pointer-events:auto!important}}'
+                  f'.st-key-map_fixture_{safe_id}_S{side} [data-testid="stButton"],.st-key-map_fixture_{safe_id}_S{side} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
+                )
+        else:
+            rules.append(
+              f'.st-key-map_fixture_{safe_id}{{position:absolute!important;left:{left:.3f}%!important;top:{top:.3f}%!important;width:{width:.3f}%!important;height:{height:.3f}%!important;z-index:8!important;opacity:.001!important;margin:0!important}}'
+              f'.st-key-map_fixture_{safe_id} [data-testid="stButton"],.st-key-map_fixture_{safe_id} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
+            )
     foh_canvas=MAP_CONFIG["foh"]["canvas"]
     for position in MAP_CONFIG["foh"].get("positions",[]):
         safe_id=re.sub(r"[^A-Za-z0-9_]","_",position["fixture"])
@@ -58,11 +65,22 @@ def map_overlay_css():
 
 MAP_OVERLAY_CSS = map_overlay_css()
 
-def choose_scan_fixture(fid):
+def choose_scan_fixture(fid,side=None):
     """Select a fixture inside the scan fragment without navigating the page."""
     st.session_state.scan_fixture_detail=fid
     st.session_state.scan_fixture_picker=fid
     st.session_state.scan_area_context="BOH"
+    if side:
+        st.session_state.scan_fixture_side=side
+        st.session_state[f"side_{fid}"]=side
+        # Force the grid to accept a face change even when the fixture itself did not change.
+        st.session_state.pop(f"_side_context_{fid}",None)
+
+def remember_scan_fixture_side(fid):
+    """Keep the map face highlight synchronized with the grid face control."""
+    chosen=st.session_state.get(f"side_{fid}")
+    if chosen:
+        st.session_state.scan_fixture_side=chosen
 
 def choose_scan_map_area(area_id):
     """Open the operational control associated with Area D or Area E."""
@@ -530,7 +548,7 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
         fill=("#eef2f3" if is_mobile else area_colour) if active else (area_colour if selected_area and area_id==selected_area else "#eef2f3")
         opacity=("1" if is_mobile else ".90") if active else (".10" if selected_area and area_id==selected_area else "1")
         href=f'?page={quote(page)}&area={fixture["area"]}&fixture={quote(fid)}'
-        wrapper=(f'<a href="{href}" target="_self" aria-label="Open {fid}">' if interactive else '')
+        wrapper=(f'<a href="{href}" target="_self" aria-label="Open {fid}">' if interactive and not is_mobile else '')
         out.append(wrapper+'<g class="map-hit">')
         out.append(f'<rect x="{fixture["x"]}" y="{fixture["y"]}" width="{fixture["width"]}" height="{fixture["height"]}" rx="7" fill="{fill}" fill-opacity="{opacity}" stroke="{colour if active else "#9aa7ae"}" stroke-width="{4 if active else 1.5}"/>')
         tx=fixture["x"]+fixture["width"]/2; ty=fixture["y"]+22
@@ -552,7 +570,17 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
             count=sum(1 for value in highlight_locations if fixture_id(value)==fid)
             if count:
                 out.append(f'<circle cx="{fixture["x"]+fixture["width"]-9}" cy="{fixture["y"]+10}" r="10" fill="white"/><text x="{fixture["x"]+fixture["width"]-9}" y="{fixture["y"]+14}" text-anchor="middle" fill="{colour}" font-size="10" font-weight="800">{count}</text>')
-        out.append('</g>'+('</a>' if interactive else ''))
+        out.append('</g>'+('</a>' if interactive and not is_mobile else ''))
+        if interactive and is_mobile:
+            half=fixture["width"]/2
+            for side,side_x in (("2",fixture["x"]),("1",fixture["x"]+half)):
+                side_href=f'{href}&side={side}'
+                out.append(
+                    f'<a href="{side_href}" target="_self" aria-label="Open {fid} Side {side}" '
+                    f'style="cursor:pointer"><rect x="{side_x}" y="{fixture["y"]}" width="{half}" '
+                    f'height="{fixture["height"]}" fill="white" fill-opacity="0.001" '
+                    f'pointer-events="all"><title>{html.escape(fid)} · Side {side}</title></rect></a>'
+                )
     d_open=f'<a href="?page={quote(page)}&area=D" target="_self">' if interactive else ''
     e_open=f'<a href="?page={quote(page)}&area=E" target="_self">' if interactive else ''
     close='</a>' if interactive else ''
@@ -589,7 +617,12 @@ def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
 def render_maps(highlight_locations=(), selected_location=None, page="Locations", interactive=True):
     map_location=selected_location
     requested_fixture=st.query_params.get("fixture")
-    if not map_location and requested_fixture:
+    requested_side=st.query_params.get("side")
+    if requested_fixture and requested_side:
+        fixture_rows=fixture_locations(requested_fixture)
+        side_row=next((row for row in fixture_rows if (location_parts(row["location_id"]) or {}).get("side")==requested_side),None)
+        if side_row: map_location=side_row["location_id"]
+    elif not map_location and requested_fixture:
         fixture_rows=fixture_locations(requested_fixture)
         map_location=fixture_rows[0]["location_id"] if fixture_rows else None
     default="Store map (FOH)" if (selected_location or "").startswith("FOH-D-") else "BOH overview"
@@ -610,12 +643,21 @@ def render_maps(highlight_locations=(), selected_location=None, page="Locations"
                 st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page,interactive=False)+'</div>',unsafe_allow_html=True)
                 for fixture in MAP_CONFIG.get("fixtures",[]):
                     safe_id=re.sub(r"[^A-Za-z0-9_]","_",fixture["id"])
-                    st.button(
-                        f"Select {fixture['id']}",
-                        key=f"map_fixture_{safe_id}",
-                        on_click=choose_scan_fixture,
-                        args=(fixture["id"],),
-                    )
+                    if str(fixture.get("label","")).upper().startswith("M"):
+                        for side in ("2","1"):
+                            st.button(
+                                f"Select {fixture['id']} Side {side}",
+                                key=f"map_fixture_{safe_id}_S{side}",
+                                on_click=choose_scan_fixture,
+                                args=(fixture["id"],side),
+                            )
+                    else:
+                        st.button(
+                            f"Select {fixture['id']}",
+                            key=f"map_fixture_{safe_id}",
+                            on_click=choose_scan_fixture,
+                            args=(fixture["id"],),
+                        )
                 st.button("Open Area D FOH map",key="map_area_D",on_click=choose_scan_map_area,args=("D",))
                 st.button("Open Area E clear boxes",key="map_area_E",on_click=choose_scan_map_area,args=("E",))
         else:
@@ -680,7 +722,7 @@ def render_product_front_views(highlight_locations):
         with columns[index % len(columns)]:
             st.markdown(product_front_view_html(fid,highlight_locations),unsafe_allow_html=True)
 
-def render_compartment_grid(fid, selected_location=None, page="Locations",activate_scan=False,selection_key=None):
+def render_compartment_grid(fid, selected_location=None, page="Locations",activate_scan=False,selection_key=None,preferred_side=None):
     rows=fixture_locations(fid)
     parsed=[(row,location_parts(row["location_id"])) for row in rows]
     parsed=[item for item in parsed if item[1]]
@@ -690,7 +732,21 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
     with st.container(key=f"compartment_grid_{area}"):
         st.markdown(f"#### Compartment grid · Area {area} / {fixture}")
         side_values=sorted({p["side"] for _,p in parsed})
-        side=st.radio("Face",side_values,horizontal=True,key=f"side_{fid}")
+        side_key=f"side_{fid}"
+        selected_side=(location_parts(selected_location) or {}).get("side")
+        requested_side=st.query_params.get("side")
+        context_side=preferred_side or requested_side or selected_side
+        context_token=(fid,selected_location,preferred_side,requested_side)
+        marker_key=f"_side_context_{fid}"
+        if context_side in side_values and st.session_state.get(marker_key)!=context_token:
+            st.session_state[side_key]=context_side
+            st.session_state[marker_key]=context_token
+        elif st.session_state.get(side_key) not in side_values:
+            st.session_state[side_key]=side_values[0]
+        radio_options={}
+        if page=="Scan & Update":
+            radio_options={"on_change":remember_scan_fixture_side,"args":(fid,)}
+        side=st.radio("Face",side_values,horizontal=True,key=side_key,**radio_options)
         side_rows=[item for item in parsed if item[1]["side"]==side]
         columns=sorted({int(p["column"]) for _,p in side_rows})
         levels=sorted({int(p["level"]) for _,p in side_rows},reverse=True)
@@ -895,7 +951,12 @@ def scan_workspace():
             st.session_state.active_scan_location=candidate
             st.session_state.scan_area_context=("E" if candidate.startswith("E-B") else "D" if candidate.startswith("FOH-D-") else "BOH")
             candidate_fixture=fixture_id(candidate)
-            if candidate_fixture: st.session_state.scan_fixture_detail=candidate_fixture
+            if candidate_fixture:
+                st.session_state.scan_fixture_detail=candidate_fixture
+                candidate_side=(location_parts(candidate) or {}).get("side")
+                if candidate_side:
+                    st.session_state.scan_fixture_side=candidate_side
+                    st.session_state[f"side_{candidate_fixture}"]=candidate_side
             st.session_state.scan_feedback=f"Active destination changed to {candidate}."
             st.rerun(scope="fragment")
         elif not active: st.error("Scan or select a valid location first. No merchandise was saved.")
@@ -933,13 +994,19 @@ def scan_workspace():
             label_visibility="collapsed",
         )
         if picked_fixture:
+            if picked_fixture!=st.session_state.get("scan_fixture_detail"):
+                picked_rows=fixture_locations(picked_fixture)
+                picked_side=(location_parts(picked_rows[0]["location_id"]) or {}).get("side") if picked_rows else None
+                if picked_side: st.session_state.scan_fixture_side=picked_side
             st.session_state.scan_fixture_detail=picked_fixture
             st.session_state.scan_area_context="BOH"
         requested_fixture=st.session_state.get("scan_fixture_detail")
     else:
         requested_fixture=None
     preview_rows=fixture_locations(requested_fixture) if requested_fixture else []
-    preview_location=preview_rows[0]["location_id"] if preview_rows else active
+    preview_side=st.session_state.get("scan_fixture_side")
+    preview_row=next((row for row in preview_rows if (location_parts(row["location_id"]) or {}).get("side")==preview_side),None)
+    preview_location=(preview_row or (preview_rows[0] if preview_rows else {})).get("location_id") or active
 
     left,right=st.columns([1.08,1])
     with left:
@@ -962,7 +1029,7 @@ def scan_workspace():
             st.write(f"Current physical host: `{current_host or 'Unplaced'}`")
             chosen_host=st.session_state.get("box_host_destination")
             if requested_fixture:
-                render_compartment_grid(requested_fixture,chosen_host,"Scan & Update",selection_key="box_host_destination")
+                render_compartment_grid(requested_fixture,chosen_host,"Scan & Update",selection_key="box_host_destination",preferred_side=preview_side)
             if chosen_host:
                 st.caption(f"Selected destination: {chosen_host}")
                 place_col,unplace_col=st.columns(2)
@@ -993,7 +1060,7 @@ def scan_workspace():
                     if st.button("Cancel",use_container_width=True,key="cancel_box_unplace"):
                         st.session_state.pop("pending_box_unplace",None)
                         st.rerun(scope="fragment")
-        elif requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update",activate_scan=True)
+        elif requested_fixture: render_compartment_grid(requested_fixture,active,"Scan & Update",activate_scan=True,preferred_side=preview_side)
         else: st.info("Choose a BOH fixture on the map, then click its exact compartment.")
         boxes=location_search("","E")
         if boxes:
