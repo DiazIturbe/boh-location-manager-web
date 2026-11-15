@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.1 · Mobile map and grid correction"
+APP_VERSION = "Web 0.14.2 · Fast in-workspace scanning navigation"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -443,7 +443,7 @@ def location_area(location_id):
     if (location_id or "").startswith("FOH-D-"): return "D"
     return (location_parts(location_id) or {}).get("area")
 
-def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"):
+def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations", interactive=True):
     highlighted={fixture_id(value) for value in highlight_locations if fixture_id(value)}
     selected_fixture=fixture_id(selected_location)
     selected_area=(location_parts(selected_location) or {}).get("area")
@@ -470,7 +470,8 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
         fill=area_colour if active else (area_colour if selected_area and area_id==selected_area else "#eef2f3")
         opacity=".90" if active else (".10" if selected_area and area_id==selected_area else "1")
         href=f'?page={quote(page)}&area={fixture["area"]}&fixture={quote(fid)}'
-        out.append(f'<a href="{href}" target="_self" aria-label="Open {fid}"><g class="map-hit">')
+        wrapper=(f'<a href="{href}" target="_self" aria-label="Open {fid}">' if interactive else '')
+        out.append(wrapper+'<g class="map-hit">')
         out.append(f'<rect x="{fixture["x"]}" y="{fixture["y"]}" width="{fixture["width"]}" height="{fixture["height"]}" rx="7" fill="{fill}" fill-opacity="{opacity}" stroke="{colour if active else "#9aa7ae"}" stroke-width="{4 if active else 1.5}"/>')
         tx=fixture["x"]+fixture["width"]/2; ty=fixture["y"]+22
         out.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" fill="{"white" if active else NAVY}" font-size="15" font-weight="750">{html.escape(fixture["label"])}</text>')
@@ -478,9 +479,12 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
             count=sum(1 for value in highlight_locations if fixture_id(value)==fid)
             if count:
                 out.append(f'<circle cx="{fixture["x"]+fixture["width"]-9}" cy="{fixture["y"]+10}" r="10" fill="white"/><text x="{fixture["x"]+fixture["width"]-9}" y="{fixture["y"]+14}" text-anchor="middle" fill="{colour}" font-size="10" font-weight="800">{count}</text>')
-        out.append('</g></a>')
-    out.append(f'<a href="?page={quote(page)}&area=D" target="_self"><rect x="35" y="405" width="250" height="52" rx="10" fill="#fff6e7" stroke="{AREA_COLOURS["D"]}" stroke-width="3"/><text x="160" y="437" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="16" font-weight="750">AREA D · FOH STORAGE →</text></a>')
-    out.append(f'<a href="?page={quote(page)}&area=E" target="_self"><rect x="35" y="470" width="250" height="52" rx="10" fill="#f5effc" stroke="{AREA_COLOURS["E"]}" stroke-width="3"/><text x="160" y="502" text-anchor="middle" fill="{AREA_COLOURS["E"]}" font-size="16" font-weight="750">AREA E · CLEAR BOXES →</text></a>')
+        out.append('</g>'+('</a>' if interactive else ''))
+    d_open=f'<a href="?page={quote(page)}&area=D" target="_self">' if interactive else ''
+    e_open=f'<a href="?page={quote(page)}&area=E" target="_self">' if interactive else ''
+    close='</a>' if interactive else ''
+    out.append(f'{d_open}<rect x="35" y="405" width="250" height="52" rx="10" fill="#fff6e7" stroke="{AREA_COLOURS["D"]}" stroke-width="3"/><text x="160" y="437" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="16" font-weight="750">AREA D · FOH STORAGE →</text>{close}')
+    out.append(f'{e_open}<rect x="35" y="470" width="250" height="52" rx="10" fill="#f5effc" stroke="{AREA_COLOURS["E"]}" stroke-width="3"/><text x="160" y="502" text-anchor="middle" fill="{AREA_COLOURS["E"]}" font-size="16" font-weight="750">AREA E · CLEAR BOXES →</text>{close}')
     out.append('<text x="900" y="535" text-anchor="middle" fill="#526a82" font-size="15" font-weight="700">STORE FRONT</text><path d="M900 545v30m-8-10 8 10 8-10" stroke="#526a82" stroke-width="2" fill="none"/>')
     out.append('</svg>')
     return ''.join(out)
@@ -508,7 +512,7 @@ def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
     out.append(f'<text x="380" y="880" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="17" font-weight="800">STORE ENTRANCE</text></svg>')
     return ''.join(out)
 
-def render_maps(highlight_locations=(), selected_location=None, page="Locations"):
+def render_maps(highlight_locations=(), selected_location=None, page="Locations", interactive=True):
     map_location=selected_location
     requested_fixture=st.query_params.get("fixture")
     if not map_location and requested_fixture:
@@ -522,9 +526,12 @@ def render_maps(highlight_locations=(), selected_location=None, page="Locations"
         selected_fixture=fixture_id(map_location)
         if selected_area:
             fixtures=[item for item in MAP_CONFIG.get("fixtures",[]) if item["area"]==selected_area]
-            chips=''.join(f'<a class="mobile-fixture-chip {"active" if item["id"]==selected_fixture else ""}" href="?page={quote(page)}&area={selected_area}&fixture={quote(item["id"])}" target="_self">{html.escape(item["label"])}</a>' for item in fixtures)
+            if interactive:
+                chips=''.join(f'<a class="mobile-fixture-chip {"active" if item["id"]==selected_fixture else ""}" href="?page={quote(page)}&area={selected_area}&fixture={quote(item["id"])}" target="_self">{html.escape(item["label"])}</a>' for item in fixtures)
+            else:
+                chips=''.join(f'<span class="mobile-fixture-chip {"active" if item["id"]==selected_fixture else ""}">{html.escape(item["label"])}</span>' for item in fixtures)
             st.markdown(f'<div class="mobile-map-context" style="--area:{AREA_COLOURS[selected_area]}"><b>Area {selected_area}</b><span>Choose a fixture</span><div>{chips}</div></div>',unsafe_allow_html=True)
-        st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page)+'</div>',unsafe_allow_html=True)
+        st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page,interactive=interactive)+'</div>',unsafe_allow_html=True)
     else: st.markdown(foh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
     st.caption("Click a fixture to inspect its grid. On the FOH map, click a position to open its contents.")
 
@@ -805,17 +812,34 @@ def scan_workspace():
         initial_fixture=fixture_id(initial_host) if initial_host else None
         if initial_fixture: st.session_state.scan_fixture_detail=initial_fixture
 
+    fixture_ids=[item["id"] for item in MAP_CONFIG.get("fixtures",[])]
+    if fixture_ids:
+        current_fixture=st.session_state.get("scan_fixture_detail")
+        if current_fixture not in fixture_ids:
+            current_fixture=fixture_id(active) if fixture_id(active) in fixture_ids else fixture_ids[0]
+            st.session_state.scan_fixture_detail=current_fixture
+        if st.session_state.get("scan_fixture_picker") not in fixture_ids:
+            st.session_state.scan_fixture_picker=current_fixture
+        st.markdown("#### Choose a BOH fixture")
+        picked_fixture=st.pills(
+            "Fixture",
+            fixture_ids,
+            key="scan_fixture_picker",
+            label_visibility="collapsed",
+        )
+        if picked_fixture:
+            st.session_state.scan_fixture_detail=picked_fixture
+        requested_fixture=st.session_state.get("scan_fixture_detail")
+    else:
+        requested_fixture=None
+    preview_rows=fixture_locations(requested_fixture) if requested_fixture else []
+    preview_location=preview_rows[0]["location_id"] if preview_rows else active
+
     left,right=st.columns([1.08,1])
     with left:
         st.markdown("#### Select a fixture or FOH position")
-        render_maps([active] if active else [],active,"Scan & Update")
+        render_maps([active] if active else [],preview_location,"Scan & Update",interactive=False)
     with right:
-        fixture_ids=[item["id"] for item in MAP_CONFIG.get("fixtures",[])]
-        if fixture_ids:
-            if st.session_state.get("scan_fixture_detail") not in fixture_ids:
-                st.session_state.scan_fixture_detail=fixture_id(active) if fixture_id(active) in fixture_ids else fixture_ids[0]
-            requested_fixture=st.selectbox("Fixture detail",fixture_ids,key="scan_fixture_detail")
-        else: requested_fixture=None
         if active and active.startswith("E-B"):
             placement=container_placement(active)
             current_host=placement.get("physical_host")
