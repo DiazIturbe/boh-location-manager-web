@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.13.0 · Refined operational home"
+APP_VERSION = "Web 0.13.1 · Unified icon navigation"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -602,6 +602,9 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
 .home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
+.st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:.42rem!important}}
+.st-key-main_navigation [data-testid="column"]{{width:100%!important;min-width:0!important;flex:unset!important}}
+.st-key-main_navigation button{{min-height:44px!important;width:100%!important;white-space:nowrap!important}}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
 h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
@@ -623,13 +626,17 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
 [data-testid="stBaseButton-primary"]{{color:white!important;background:{GREEN}!important;border-color:{GREEN}!important}}
 [data-testid="stBaseButton-primary"] *{{color:white!important}}
 @media(max-width:700px){{
-  .block-container{{padding:.65rem .75rem 5rem!important;max-width:100%!important}}
+  .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
-  .boh-header{{padding:.75rem .85rem!important;border-radius:10px!important;margin-bottom:.6rem!important}}
-  .boh-title{{font-size:1.32rem!important;line-height:1.18!important;margin:.18rem 0!important}}
-  .boh-subtitle{{font-size:.88rem!important;line-height:1.35!important}}
+  .boh-header{{min-height:82px!important;padding:.75rem .85rem!important;border-radius:10px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 70%,#eef7f2)!important;overflow:visible!important}}
+  .boh-brand{{width:100%!important;align-items:center!important}}
+  .boh-title{{font-size:1.18rem!important;line-height:1.18!important;margin:0!important;white-space:nowrap!important}}
+  .boh-subtitle{{font-size:.76rem!important;line-height:1.3!important;margin-top:.18rem!important}}
   .boh-logo{{width:29px!important;height:29px!important}}
   .boh-header-art{{display:none!important}}
+  .session-row{{margin:.1rem 0 .5rem!important}}
+  .st-key-main_navigation [data-testid="stHorizontalBlock"]{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.4rem!important}}
+  .st-key-main_navigation button{{min-height:43px!important;justify-content:flex-start!important;padding:.42rem .65rem!important;font-size:.83rem!important}}
   .home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.5rem!important}}
   .home-metric{{min-height:72px!important;padding:.6rem!important}}
   .home-metric svg{{width:24px!important;height:24px!important}}
@@ -867,25 +874,26 @@ pages=["Home","Find Product","Scan & Update","Locations","Reports"]
 requested=st.query_params.get("page","Home")
 if requested=="Deployment status": requested="Home"
 if requested not in pages: requested="Home"
-page=st.radio("Navigation",pages,index=pages.index(requested),horizontal=True,label_visibility="collapsed")
-if page!=requested:
-    st.query_params["page"]=page
-    for key in ("fixture","location","area"):
-        if key in st.query_params: del st.query_params[key]
+page=requested
+navigation=(
+  ("Home",":material/home:"),
+  ("Find Product",":material/search:"),
+  ("Scan & Update",":material/barcode_scanner:"),
+  ("Locations",":material/location_on:"),
+  ("Reports",":material/description:"),
+)
+with st.container(key="main_navigation"):
+    nav_columns=st.columns(len(navigation))
+    for column,(destination,icon) in zip(nav_columns,navigation):
+        with column:
+            if st.button(destination,icon=icon,type="primary" if destination==page else "secondary",use_container_width=True,key=f"nav_{destination}"):
+                if destination!=page:
+                    st.query_params["page"]=destination
+                    for key in ("fixture","location","area"):
+                        if key in st.query_params: del st.query_params[key]
+                    st.rerun()
 
 if page=="Home":
-    st.markdown('<div class="home-label">QUICK ACTIONS</div>',unsafe_allow_html=True)
-    find_col,scan_col,locations_col=st.columns(3)
-    with find_col:
-        if st.button("Find merchandise",icon=":material/search:",use_container_width=True,key="home_find"):
-            st.query_params["page"]="Find Product"; st.rerun()
-    with scan_col:
-        if st.button("Scan & update",icon=":material/barcode_scanner:",type="primary",use_container_width=True,key="home_scan"):
-            st.query_params["page"]="Scan & Update"; st.rerun()
-    with locations_col:
-        if st.button("Browse locations",icon=":material/location_on:",use_container_width=True,key="home_locations"):
-            st.query_params["page"]="Locations"; st.rerun()
-
     checks=reconciliation()
     review_count=sum(int(checks.get(key,0) or 0) for key in ("unmapped_assignments","invalid_locations","invalid_container_placements"))
     health_class="data-health review" if review_count else "data-health"
