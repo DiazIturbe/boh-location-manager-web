@@ -1,4 +1,4 @@
-"""BOH Location Manager web — public reference plus controlled staff scanning."""
+"""Merchandise Location Manager web — public reference plus controlled staff scanning."""
 from __future__ import annotations
 import os
 import html
@@ -19,9 +19,9 @@ import streamlit as st
 import streamlit.components.v1 as components
 import extra_streamlit_components as stx
 
-st.set_page_config(page_title="BOH Location Manager",page_icon="📦",layout="wide")
+st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.13.1 · Unified icon navigation"
+APP_VERSION = "Web 0.14.0 · Responsive location context"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -324,13 +324,13 @@ def report_html(title, rows):
     @page{{size:letter landscape;margin:10mm}}body{{font:11px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial;color:#23384b;margin:0}}
     header{{border-left:7px solid #176d52;background:#eef7f2;padding:12px 16px;border-radius:0 10px 10px 0;margin-bottom:12px}}
     h1{{margin:0 0 4px;font-size:24px}}p{{margin:0;color:#65788b}}table{{width:100%;border-collapse:collapse}}th,td{{padding:6px 7px;border-bottom:1px solid #dce3e6;text-align:left;vertical-align:top}}th{{background:#edf1f2}}tr:nth-child(even){{background:#f8fafb}}
-    @media print{{thead{{display:table-header-group}}tr{{break-inside:avoid}}}}</style></head><body><header><h1>{html.escape(title)}</h1><p>BOH Location Manager · {len(rows)} record(s) · Scan observations are not physical inventory quantities.</p></header><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></body></html>'''
+    @media print{{thead{{display:table-header-group}}tr{{break-inside:avoid}}}}</style></head><body><header><h1>{html.escape(title)}</h1><p>Merchandise Location Manager · {len(rows)} record(s) · Scan observations are not physical inventory quantities.</p></header><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></body></html>'''
 
 def operational_report_html(title, rows):
     """V6.17-style printable layouts for product, quality, and audit reports."""
     generated=__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')
     css='''<style>@page{size:letter landscape;margin:8mm}:root{--navy:#23384b;--green:#176d52;--border:#dce3e6;--muted:#64748b}*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:var(--navy);font:10px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial}.cover,.page{padding:9mm;max-width:280mm;margin:8px auto;background:#fff}.cover{border-top:7px solid var(--green);break-after:page}.page{break-after:page}.head{display:flex;justify-content:space-between;align-items:center;padding:10px 13px;border-left:7px solid var(--accent);background:var(--tint);border-radius:0 9px 9px 0}.head h2,.head p{margin:2px 0}.eyebrow{font-size:8px;font-weight:800;letter-spacing:1px;color:var(--accent)}.route{font:700 10px ui-monospace;padding:7px 10px;background:#fff;border:1px solid #ccd6db;border-radius:6px}.green{--accent:#176d52;--tint:#edf7f1}.magenta{--accent:#9d174d;--tint:#faedf3}.blue{--accent:#175f9e;--tint:#eaf4fc}.summary{display:flex;gap:7px;margin:8px 0}.summary div{flex:1;padding:8px;border:1px solid var(--border);border-radius:7px}.summary strong{display:block;font-size:17px}.summary span{color:var(--muted);font-size:8px;text-transform:uppercase}.product{padding:7px 0 10px;border-bottom:2px solid var(--border);break-inside:avoid}.product h3{margin:0 0 4px;font-size:15px}.meta{color:var(--muted)}table{width:100%;border-collapse:collapse;margin-top:7px}th,td{padding:5px 6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}th{background:#edf1f2;color:#42576a}tr:nth-child(even){background:#f8fafb}.issue{margin:8px 0;border:1px solid var(--border);border-radius:8px;overflow:hidden}.issue h3{margin:0;padding:8px;background:#f4f6f7}.action{font-weight:750;color:var(--accent)}.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}@media print{body{background:#fff}.cover,.page{margin:0;max-width:none}.page:last-child{break-after:auto}thead{display:table-header-group}tr,.product,.issue{break-inside:avoid}}</style>'''
-    cover=f'<section class="cover"><h1>BOH Location Manager</h1><h2>{html.escape(title)}</h2><p>Generated {generated} · {len(rows):,} record(s)</p><p>Operational location records. Scan counts represent observations, not physical inventory quantities.</p></section>'
+    cover=f'<section class="cover"><h1>Merchandise Location Manager</h1><h2>{html.escape(title)}</h2><p>Generated {generated} · {len(rows):,} record(s)</p><p>Operational location records. Scan counts represent observations, not physical inventory quantities.</p></section>'
     sections=[]
     if title=='Product Location List':
         grouped={}
@@ -425,7 +425,7 @@ def latest_storage_report_html(scope, rows):
         for box,items in sorted(bybox.items()):
             detail=''.join(f'<tr><td>{html.escape(str(r["collection"]))}</td><td>{html.escape(str(r["description"]))}</td><td>{html.escape(str(r["style_colour"]))}</td><td class="code">{r["upc"]}</td></tr>' for r in items)
             sections.append(f'<section class="page area-e"><div class="head"><div><small>CLEAR BOX CONTENTS SHEET</small><h2>Area E · {box}</h2><p>Portable container contents</p></div><div class="route">{box}</div></div><table class="contents"><thead><tr><th>Collection</th><th>Description</th><th>Style–Colour</th><th>UPC</th></tr></thead><tbody>{detail}</tbody></table></section>')
-    return '<!doctype html><html><head><meta charset="utf-8"><title>Location & Contents Sheets</title>'+css+'</head><body><section class="cover"><h1>BOH Location Manager</h1><h2>Location & Contents Sheets</h2><p>'+html.escape(scope)+' · Generated '+generated+'</p><p>Operational location records. Scan observations are not physical inventory quantities.</p></section>'+''.join(sections)+'</body></html>'
+    return '<!doctype html><html><head><meta charset="utf-8"><title>Location & Contents Sheets</title>'+css+'</head><body><section class="cover"><h1>Merchandise Location Manager</h1><h2>Location & Contents Sheets</h2><p>'+html.escape(scope)+' · Generated '+generated+'</p><p>Operational location records. Scan observations are not physical inventory quantities.</p></section>'+''.join(sections)+'</body></html>'
 
 def location_parts(location_id):
     match=LOCATION_RE.match(location_id or "")
@@ -437,22 +437,38 @@ def fixture_id(location_id):
     parts=location_parts(location_id)
     return f"{parts['area']}-{parts['fixture']}" if parts else None
 
+def location_area(location_id):
+    """Return the visual area for fixed locations and logical containers."""
+    if (location_id or "").startswith("E-B"): return "E"
+    if (location_id or "").startswith("FOH-D-"): return "D"
+    return (location_parts(location_id) or {}).get("area")
+
 def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"):
     highlighted={fixture_id(value) for value in highlight_locations if fixture_id(value)}
     selected_fixture=fixture_id(selected_location)
+    selected_area=(location_parts(selected_location) or {}).get("area")
+    if not selected_area and highlighted:
+        selected_area=next(iter(highlighted)).split("-",1)[0]
     canvas=MAP_CONFIG["canvas"]
     out=[f'<svg class="floor-svg" viewBox="0 0 {canvas["width"]} {canvas["height"]}" role="img" aria-label="Interactive BOH floor map">',
          f'<rect width="100%" height="100%" rx="16" fill="{canvas.get("background","#fbfbfa")}"/>']
     for wall in MAP_CONFIG.get("walls",[]):
         out.append(f'<line x1="{wall[0]}" y1="{wall[1]}" x2="{wall[2]}" y2="{wall[3]}" stroke="#53606a" stroke-width="2"/>')
     for area in MAP_CONFIG.get("areas",[]):
-        colour=area.get("color",AREA_COLOURS.get(area["id"],"#65788b"))
-        out.append(f'<rect x="{area["x"]}" y="{area["y"]}" width="{area["width"]}" height="{area["height"]}" rx="12" fill="{colour}" fill-opacity=".045" stroke="{colour}" stroke-opacity=".35"/>')
+        area_id=area["id"]
+        base_colour=area.get("color",AREA_COLOURS.get(area_id,"#65788b"))
+        colour=base_colour if not selected_area or area_id==selected_area else "#9aa7ae"
+        fill_opacity=".075" if area_id==selected_area else (".025" if selected_area else ".045")
+        stroke_opacity=".55" if area_id==selected_area else (".24" if selected_area else ".35")
+        out.append(f'<rect x="{area["x"]}" y="{area["y"]}" width="{area["width"]}" height="{area["height"]}" rx="12" fill="{colour}" fill-opacity="{fill_opacity}" stroke="{colour}" stroke-opacity="{stroke_opacity}"/>')
         out.append(f'<text x="{area["x"]+12}" y="{area["y"]+24}" fill="{colour}" font-size="17" font-weight="700">{html.escape(area["label"])}</text>')
     for fixture in MAP_CONFIG.get("fixtures",[]):
-        fid=fixture["id"]; colour=AREA_COLOURS[fixture["area"]]
+        fid=fixture["id"]; area_id=fixture["area"]; area_colour=AREA_COLOURS[area_id]
         active=fid in highlighted or fid==selected_fixture
-        fill=colour if active else "#eef2f3"; opacity=".88" if active else "1"
+        in_selected_area=not selected_area or area_id==selected_area
+        colour=area_colour if in_selected_area else "#aab3b8"
+        fill=area_colour if active else (area_colour if selected_area and area_id==selected_area else "#eef2f3")
+        opacity=".90" if active else (".10" if selected_area and area_id==selected_area else "1")
         href=f'?page={quote(page)}&area={fixture["area"]}&fixture={quote(fid)}'
         out.append(f'<a href="{href}" target="_self" aria-label="Open {fid}"><g class="map-hit">')
         out.append(f'<rect x="{fixture["x"]}" y="{fixture["y"]}" width="{fixture["width"]}" height="{fixture["height"]}" rx="7" fill="{fill}" fill-opacity="{opacity}" stroke="{colour if active else "#9aa7ae"}" stroke-width="{4 if active else 1.5}"/>')
@@ -493,10 +509,22 @@ def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
     return ''.join(out)
 
 def render_maps(highlight_locations=(), selected_location=None, page="Locations"):
+    map_location=selected_location
+    requested_fixture=st.query_params.get("fixture")
+    if not map_location and requested_fixture:
+        fixture_rows=fixture_locations(requested_fixture)
+        map_location=fixture_rows[0]["location_id"] if fixture_rows else None
     default="Store map (FOH)" if (selected_location or "").startswith("FOH-D-") else "BOH overview"
     if any(str(value).startswith("FOH-D-") for value in highlight_locations): default="Store map (FOH)"
     view=st.radio("MAP VIEW",["BOH overview","Store map (FOH)"],index=1 if default.startswith("Store") else 0,horizontal=True,key=f"map_view_{page}")
-    if view=="BOH overview": st.markdown(boh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
+    if view=="BOH overview":
+        selected_area=(location_parts(map_location) or {}).get("area")
+        selected_fixture=fixture_id(map_location)
+        if selected_area:
+            fixtures=[item for item in MAP_CONFIG.get("fixtures",[]) if item["area"]==selected_area]
+            chips=''.join(f'<a class="mobile-fixture-chip {"active" if item["id"]==selected_fixture else ""}" href="?page={quote(page)}&area={selected_area}&fixture={quote(item["id"])}" target="_self">{html.escape(item["label"])}</a>' for item in fixtures)
+            st.markdown(f'<div class="mobile-map-context" style="--area:{AREA_COLOURS[selected_area]}"><b>Area {selected_area}</b><span>Choose a fixture</span><div>{chips}</div></div>',unsafe_allow_html=True)
+        st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page)+'</div>',unsafe_allow_html=True)
     else: st.markdown(foh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
     st.caption("Click a fixture to inspect its grid. On the FOH map, click a position to open its contents.")
 
@@ -551,34 +579,35 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
     if not parsed:
         st.info("No exact compartments are registered for this fixture."); return
     area,fixture=fid.split("-",1); colour=AREA_COLOURS[area]
-    st.markdown(f"#### Compartment grid · Area {area} / {fixture}")
-    side_values=sorted({p["side"] for _,p in parsed})
-    side=st.radio("Face",side_values,horizontal=True,key=f"side_{fid}")
-    side_rows=[item for item in parsed if item[1]["side"]==side]
-    columns=sorted({int(p["column"]) for _,p in side_rows})
-    levels=sorted({int(p["level"]) for _,p in side_rows},reverse=True)
-    header=st.columns([.55]+[1]*len(columns)); header[0].markdown("**Level**")
-    for cell,column in zip(header[1:],columns): cell.markdown(f"**C{column}**")
-    by_code={row["location_id"]:row for row,_ in side_rows}
-    for level in levels:
-        cells=st.columns([.55]+[1]*len(columns)); cells[0].markdown(f"**L{level:02d}**")
-        for cell,column in zip(cells[1:],columns):
-            code=f"BOH-{area}-{fixture}-S{side}-C{column}-L{level:02d}"
-            if code in by_code:
-                label="ACTIVE" if code==selected_location else "Select"
-                if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
-                    if selection_key:
-                        st.session_state[selection_key]=code
-                        st.rerun(scope="fragment")
-                    elif activate_scan:
-                        st.session_state.active_scan_location=code
-                        st.session_state.scan_feedback=f"Active destination changed to {code}."
-                        st.rerun(scope="fragment")
-                    else:
-                        st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
-            else: cell.write("—")
-    behaviour=("Click an exact cell to choose it as the box's physical host." if selection_key else ("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination."))
-    st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
+    with st.container(key=f"compartment_grid_{area}"):
+        st.markdown(f"#### Compartment grid · Area {area} / {fixture}")
+        side_values=sorted({p["side"] for _,p in parsed})
+        side=st.radio("Face",side_values,horizontal=True,key=f"side_{fid}")
+        side_rows=[item for item in parsed if item[1]["side"]==side]
+        columns=sorted({int(p["column"]) for _,p in side_rows})
+        levels=sorted({int(p["level"]) for _,p in side_rows},reverse=True)
+        header=st.columns([.55]+[1]*len(columns)); header[0].markdown("**Level**")
+        for cell,column in zip(header[1:],columns): cell.markdown(f"**C{column}**")
+        by_code={row["location_id"]:row for row,_ in side_rows}
+        for level in levels:
+            cells=st.columns([.55]+[1]*len(columns)); cells[0].markdown(f"**L{level:02d}**")
+            for cell,column in zip(cells[1:],columns):
+                code=f"BOH-{area}-{fixture}-S{side}-C{column}-L{level:02d}"
+                if code in by_code:
+                    label="ACTIVE" if code==selected_location else "Select"
+                    if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
+                        if selection_key:
+                            st.session_state[selection_key]=code
+                            st.rerun(scope="fragment")
+                        elif activate_scan:
+                            st.session_state.active_scan_location=code
+                            st.session_state.scan_feedback=f"Active destination changed to {code}."
+                            st.rerun(scope="fragment")
+                        else:
+                            st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
+                else: cell.write("—")
+        behaviour=("Click an exact cell to choose it as the box's physical host." if selection_key else ("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination."))
+        st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
 
 st.markdown(f"""<style>
 :root{{color-scheme:light!important}}
@@ -604,7 +633,8 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:.42rem!important}}
 .st-key-main_navigation [data-testid="column"]{{width:100%!important;min-width:0!important;flex:unset!important}}
-.st-key-main_navigation button{{min-height:44px!important;width:100%!important;white-space:nowrap!important}}
+.st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{min-height:44px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
+.st-key-main_navigation button{{display:flex!important;justify-content:center!important;align-items:center!important;gap:.38rem!important}}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
 h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
@@ -616,15 +646,28 @@ div[data-baseweb="select"] svg{{fill:{NAVY}!important}}
 div[role="listbox"],div[role="option"]{{background:white!important;color:{NAVY}!important}}
 div[role="option"]:hover,div[role="option"][aria-selected="true"]{{background:#eef7f2!important;color:{GREEN}!important}}
 [data-testid="stTextInput"] input::placeholder{{color:#8a99a5!important;-webkit-text-fill-color:#8a99a5!important}}
+[data-testid="InputInstructions"]{{display:none!important}}
+[data-testid="stTextInput"] input[type="password"]{{padding-right:3rem!important}}
 [data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}
 [data-testid="stMetric"] *{{color:{NAVY}!important}}
 .floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}
+.floor-map-shell{{width:100%;overflow-x:auto;overscroll-behavior-inline:contain}}
+.mobile-map-context{{display:none}}
 .map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}
 .map-note{{background:white;color:{NAVY};border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}
 .mini-front-wrap{{display:grid;gap:.7rem}}.mini-face{{background:white;border:1px solid #dce3e6;border-radius:12px;padding:.65rem;overflow:hidden}}.mini-face-title{{font-weight:800;color:{NAVY};margin:0 0 .45rem}}.mini-face table{{border-collapse:separate;border-spacing:4px;width:100%;table-layout:fixed}}.mini-face th{{font-size:.72rem;color:#526a82;text-align:center}}.mini-face td{{height:39px;background:#f1f4f5;border:1px solid #d6dee2;border-radius:5px;text-align:center;color:{NAVY};font-size:.78rem}}.mini-face td span{{font-size:1.05rem}}.mini-face td small{{display:block;font-size:.58rem;color:#738494}}.mini-face td.product-hit,.mini-face td.product-hit small{{color:white!important}}.mini-face td.product-hit b{{font-size:.65rem;letter-spacing:.03em}}.mini-face td.missing{{background:#fafafa;color:#b7c0c5}}
 button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background:white!important;border-color:#cfd8dd!important}}
 [data-testid="stBaseButton-primary"]{{color:white!important;background:{GREEN}!important;border-color:{GREEN}!important}}
 [data-testid="stBaseButton-primary"] *{{color:white!important}}
+.st-key-compartment_grid_A{{--area:#0b5ea8}}.st-key-compartment_grid_B{{--area:#087a49}}.st-key-compartment_grid_C{{--area:#a20a50}}
+[class*="st-key-compartment_grid_"] .map-note{{border-left-color:var(--area)!important}}
+[class*="st-key-compartment_grid_"] [data-testid="stBaseButton-primary"]{{background:var(--area)!important;border-color:var(--area)!important}}
+[class*="st-key-compartment_grid_"] [data-testid="stRadio"] label:has(input:checked){{background:color-mix(in srgb,var(--area) 10%,white)!important;border-color:var(--area)!important}}
+[class*="st-key-compartment_grid_"] [data-testid="stRadio"] label:has(input:checked) p{{color:var(--area)!important}}
+.area-e-identity{{background:#f5effc;border-left:6px solid #7045a8;border-radius:8px;padding:.7rem .85rem;margin:.35rem 0}}
+.area-e-identity b{{color:#7045a8!important}}.area-e-host{{margin-top:.45rem;padding:.48rem .65rem;border-left:5px solid var(--host);background:white;border-radius:5px}}
+.st-key-product_search_empty{{max-width:900px;margin:1.5rem auto 2rem}}
+.st-key-product_search_empty h2{{text-align:center}}
 @media(max-width:700px){{
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
@@ -647,10 +690,22 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   [data-testid="stRadio"] div[role="radiogroup"] label p{{font-size:.86rem!important;line-height:1.2!important}}
   [data-testid="stHorizontalBlock"]{{gap:.65rem!important}}
   div[data-baseweb="select"]>div,[data-testid="stTextInput"] input{{min-height:2.8rem!important;font-size:1rem!important}}
-  .floor-svg,.foh-svg{{max-height:none!important;border-radius:10px!important}}
+  .floor-map-shell .floor-svg{{min-width:720px!important;width:720px!important;max-width:none!important;max-height:none!important;border-radius:10px!important}}
+  .foh-svg{{max-height:none!important;border-radius:10px!important}}
+  .mobile-map-context{{display:block;background:white;border-left:5px solid var(--area);border-radius:8px;padding:.65rem;margin:.35rem 0 .55rem}}
+  .mobile-map-context>b{{display:block;color:var(--area)!important;font-size:1rem}}.mobile-map-context>span{{display:block;color:#65788b;font-size:.75rem;margin:.1rem 0 .4rem}}
+  .mobile-map-context>div{{display:flex;gap:.35rem;overflow-x:auto;padding-bottom:.2rem}}
+  .mobile-fixture-chip{{flex:0 0 auto;text-decoration:none;color:{NAVY}!important;border:1px solid #cfd8dd;border-radius:7px;background:white;padding:.4rem .6rem;font-size:.82rem;font-weight:750}}
+  .mobile-fixture-chip.active{{background:var(--area);border-color:var(--area);color:white!important}}
+  [class*="st-key-compartment_grid_"] [data-testid="stHorizontalBlock"]{{display:flex!important;flex-direction:row!important;gap:.28rem!important;flex-wrap:nowrap!important}}
+  [class*="st-key-compartment_grid_"] [data-testid="column"]{{display:block!important;min-width:0!important;width:auto!important;flex:1 1 0!important}}
+  [class*="st-key-compartment_grid_"] [data-testid="column"]:first-child{{flex:.52 1 0!important}}
+  [class*="st-key-compartment_grid_"] button{{min-width:0!important;width:100%!important;padding:.32rem .12rem!important;font-size:.72rem!important;min-height:38px!important}}
+  [class*="st-key-compartment_grid_"] p{{font-size:.76rem!important}}
+  .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
 }}
 </style>
-<section class="boh-header"><div class="boh-brand">{LOGO_HTML}<div><div class="boh-title">BOH LOCATION MANAGER</div><div class="boh-subtitle">Style-colour coverage and compartment management</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
+<section class="boh-header"><div class="boh-brand">{LOGO_HTML}<div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
 
 @st.fragment
 def scan_workspace():
@@ -710,8 +765,13 @@ def scan_workspace():
     feedback=st.session_state.pop("scan_feedback",None)
     if feedback: st.success(feedback)
     if active:
-        colour=AREA_COLOURS.get((location_parts(active) or {}).get("area","E"),GREEN)
-        st.markdown(f'<div class="scan-active" style="border-left-color:{colour}"><small>ACTIVE SCANNING LOCATION</small><h3>{html.escape(active)}</h3><b>Ready to scan merchandise</b></div>',unsafe_allow_html=True)
+        active_area=location_area(active) or "A"
+        colour=AREA_COLOURS.get(active_area,GREEN)
+        placement=container_placement(active) if active_area=="E" else {}
+        host=placement.get("physical_host")
+        host_area=location_area(host) if host else None
+        host_line=(f'<div class="area-e-host" style="--host:{AREA_COLOURS.get(host_area,"#9aa7ae")}"><b>Physical host{f" · Area {host_area}" if host_area else ""}</b> · <code>{html.escape(host or "Unplaced")}</code></div>' if active_area=="E" else "")
+        st.markdown(f'<div class="scan-active" style="border-left-color:{colour}"><small>ACTIVE SCANNING LOCATION · AREA {active_area}</small><h3 style="color:{colour}">{html.escape(active)}</h3><b>{"Clear box ready for merchandise" if active_area=="E" else "Ready to scan merchandise"}</b>{host_line}</div>',unsafe_allow_html=True)
     else: st.warning("Select or scan an exact storage location before scanning merchandise.")
 
     with st.form("scanner_form",clear_on_submit=True):
@@ -906,12 +966,15 @@ if page=="Home":
     </div><div class="{health_class}"><b>Data health</b> · {health_text}</div>''',unsafe_allow_html=True)
 
 elif page=="Find Product":
-    st.subheader("Locate a product"); st.caption("Search UPC, style-colour, description, department, collection or colour.")
-    with st.form("product_search"):
-        search_text=st.text_input("Product search",label_visibility="collapsed",placeholder="Scan UPC or enter product details…")
-        submitted=st.form_submit_button("Search",type="primary")
-    if submitted: st.session_state.product_results=product_search(search_text) if search_text.strip() else []
     products=st.session_state.get("product_results",[])
+    with st.container(key="product_search_results" if products else "product_search_empty"):
+        st.subheader("Find a product"); st.caption("Search by UPC, style-colour, description, department, collection or colour.")
+        with st.form("product_search"):
+            search_text=st.text_input("Product search",label_visibility="collapsed",placeholder="Scan a UPC or search product details…")
+            submitted=st.form_submit_button("Search",type="primary",use_container_width=not products)
+    if submitted:
+        st.session_state.product_results=product_search(search_text) if search_text.strip() else []
+        products=st.session_state.product_results
     if products:
         st.caption(f"{len(products)} match(es); first 100 maximum.")
         choices={f"{r['description'] or 'No description'} · {r['style_colour'] or 'No style'} · UPC {r['normalized_upc']}":r for r in products}
@@ -953,13 +1016,17 @@ elif page=="Locations":
         selected_index=next((i for i,label in enumerate(labels) if choices[label]["location_id"]==requested_location),0)
         selected=choices[st.selectbox("Select location",labels,index=selected_index)]
         selected_id=selected["location_id"]
-        st.markdown(f"### {selected['location_id']}"); st.write(f"{selected['classification']} · {selected['display_name'] or 'No display name'}")
+        selected_area=location_area(selected_id) or "A"
+        selected_colour=AREA_COLOURS.get(selected_area,GREEN)
+        st.markdown(f'<div class="scan-active" style="border-left-color:{selected_colour}"><small>SELECTED LOCATION · AREA {selected_area}</small><h3 style="color:{selected_colour}">{html.escape(selected_id)}</h3><b>{html.escape(selected["classification"])} · {html.escape(selected["display_name"] or "No display name")}</b></div>',unsafe_allow_html=True)
         visual_location=selected_id
         if selected_id.startswith("E-B"):
             placement=container_placement(selected_id)
             direct_parent=placement.get("parent_id")
             physical_host=placement.get("physical_host")
-            st.markdown(f"**Box placement:** `{direct_parent or 'Unplaced'}`")
+            host_area=(location_parts(physical_host) or {}).get("area") if physical_host else None
+            host_colour=AREA_COLOURS.get(host_area,"#9aa7ae")
+            st.markdown(f'<div class="area-e-identity"><b>Area E container identity</b><br><code>{html.escape(selected_id)}</code><div class="area-e-host" style="--host:{host_colour}"><b>Physical host{f" · Area {host_area}" if host_area else ""}</b><br><code>{html.escape(physical_host or "Unplaced")}</code></div></div>',unsafe_allow_html=True)
             if physical_host:
                 st.caption(f"Resolved physical host: {physical_host}. The map and grid below show the box's current shelf while its merchandise remains assigned to {selected_id}.")
                 visual_location=physical_host
