@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.0 · Responsive location context"
+APP_VERSION = "Web 0.14.1 · Mobile map and grid correction"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -690,16 +690,17 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   [data-testid="stRadio"] div[role="radiogroup"] label p{{font-size:.86rem!important;line-height:1.2!important}}
   [data-testid="stHorizontalBlock"]{{gap:.65rem!important}}
   div[data-baseweb="select"]>div,[data-testid="stTextInput"] input{{min-height:2.8rem!important;font-size:1rem!important}}
-  .floor-map-shell .floor-svg{{min-width:720px!important;width:720px!important;max-width:none!important;max-height:none!important;border-radius:10px!important}}
+  .floor-map-shell{{overflow:visible!important}}
+  .floor-map-shell .floor-svg{{min-width:0!important;width:100%!important;max-width:100%!important;height:auto!important;max-height:none!important;border-radius:10px!important;padding:.25rem!important}}
   .foh-svg{{max-height:none!important;border-radius:10px!important}}
   .mobile-map-context{{display:block;background:white;border-left:5px solid var(--area);border-radius:8px;padding:.65rem;margin:.35rem 0 .55rem}}
   .mobile-map-context>b{{display:block;color:var(--area)!important;font-size:1rem}}.mobile-map-context>span{{display:block;color:#65788b;font-size:.75rem;margin:.1rem 0 .4rem}}
   .mobile-map-context>div{{display:flex;gap:.35rem;overflow-x:auto;padding-bottom:.2rem}}
   .mobile-fixture-chip{{flex:0 0 auto;text-decoration:none;color:{NAVY}!important;border:1px solid #cfd8dd;border-radius:7px;background:white;padding:.4rem .6rem;font-size:.82rem;font-weight:750}}
   .mobile-fixture-chip.active{{background:var(--area);border-color:var(--area);color:white!important}}
-  [class*="st-key-compartment_grid_"] [data-testid="stHorizontalBlock"]{{display:flex!important;flex-direction:row!important;gap:.28rem!important;flex-wrap:nowrap!important}}
-  [class*="st-key-compartment_grid_"] [data-testid="column"]{{display:block!important;min-width:0!important;width:auto!important;flex:1 1 0!important}}
-  [class*="st-key-compartment_grid_"] [data-testid="column"]:first-child{{flex:.52 1 0!important}}
+  [class*="st-key-compartment_grid_"] [data-testid="stHorizontalBlock"]{{display:flex!important;flex-direction:row!important;gap:.22rem!important;flex-wrap:nowrap!important;width:100%!important}}
+  [class*="st-key-compartment_grid_"] [data-testid="stColumn"],[class*="st-key-compartment_grid_"] [data-testid="column"]{{display:block!important;min-width:0!important;width:0!important;flex:1 1 0!important}}
+  [class*="st-key-compartment_grid_"] [data-testid="stColumn"]:first-child,[class*="st-key-compartment_grid_"] [data-testid="column"]:first-child{{width:42px!important;min-width:42px!important;max-width:42px!important;flex:0 0 42px!important}}
   [class*="st-key-compartment_grid_"] button{{min-width:0!important;width:100%!important;padding:.32rem .12rem!important;font-size:.72rem!important;min-height:38px!important}}
   [class*="st-key-compartment_grid_"] p{{font-size:.76rem!important}}
   .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
