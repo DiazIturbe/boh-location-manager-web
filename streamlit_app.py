@@ -21,10 +21,47 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.2 · Fast in-workspace scanning navigation"
+APP_VERSION = "Web 0.14.3 · Interactive partial-update maps"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
+
+def map_overlay_css():
+    """Position native Streamlit controls over the static SVG maps."""
+    canvas=MAP_CONFIG["canvas"]
+    rules=[]
+    for fixture in MAP_CONFIG.get("fixtures",[]):
+        safe_id=re.sub(r"[^A-Za-z0-9_]","_",fixture["id"])
+        left=100*fixture["x"]/canvas["width"]
+        top=100*fixture["y"]/canvas["height"]
+        width=100*fixture["width"]/canvas["width"]
+        height=100*fixture["height"]/canvas["height"]
+        rules.append(
+          f'.st-key-map_fixture_{safe_id}{{position:absolute!important;left:{left:.3f}%!important;top:{top:.3f}%!important;width:{width:.3f}%!important;height:{height:.3f}%!important;z-index:8!important;opacity:.001!important;margin:0!important}}'
+          f'.st-key-map_fixture_{safe_id} [data-testid="stButton"],.st-key-map_fixture_{safe_id} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
+        )
+    foh_canvas=MAP_CONFIG["foh"]["canvas"]
+    for position in MAP_CONFIG["foh"].get("positions",[]):
+        safe_id=re.sub(r"[^A-Za-z0-9_]","_",position["fixture"])
+        left=100*(position["x"]-17)/foh_canvas["width"]
+        top=100*(position["y"]-17)/foh_canvas["height"]
+        rules.append(
+          f'.st-key-map_foh_{safe_id}{{position:absolute!important;left:{left:.3f}%!important;top:{top:.3f}%!important;width:34px!important;height:34px!important;z-index:8!important;opacity:.001!important;margin:0!important}}'
+          f'.st-key-map_foh_{safe_id} [data-testid="stButton"],.st-key-map_foh_{safe_id} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
+        )
+    return ''.join(rules)
+
+MAP_OVERLAY_CSS = map_overlay_css()
+
+def choose_scan_fixture(fid):
+    """Select a fixture inside the scan fragment without navigating the page."""
+    st.session_state.scan_fixture_detail=fid
+    st.session_state.scan_fixture_picker=fid
+
+def choose_scan_foh_location(location):
+    """Activate an exact FOH position from the in-page store map."""
+    st.session_state.active_scan_location=location
+    st.session_state.scan_feedback=f"Active destination changed to {location}."
 
 def asset_data_uri(relative_path, mime_type):
     """Return an embedded asset without allowing optional artwork to stop startup."""
@@ -489,7 +526,7 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
     out.append('</svg>')
     return ''.join(out)
 
-def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations",show_active_labels=True,show_position_numbers=False):
+def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations",show_active_labels=True,show_position_numbers=False,interactive=True):
     config=MAP_CONFIG["foh"]; canvas=config["canvas"]
     highlighted=set(highlight_locations); out=[f'<svg class="foh-svg" viewBox="0 0 {canvas["width"]} {canvas["height"]}" role="img" aria-label="Interactive Area D store map">',
       '<rect x="8" y="8" width="744" height="884" rx="16" fill="#fffcf5" stroke="#5d6870" stroke-width="3"/>']
@@ -502,12 +539,13 @@ def foh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
         colour = "#176d52" if active else AREA_COLOURS["D"]
         href=f'?page={quote(page)}&area=D&location={quote(location)}'
         marker_radius=15 if active else (13 if show_position_numbers else 9)
-        out.append(f'<a href="{href}" target="_self"><circle class="map-dot" cx="{position["x"]}" cy="{position["y"]}" r="{marker_radius}" fill="{colour}" stroke="white" stroke-width="3"/>')
+        wrapper=f'<a href="{href}" target="_self">' if interactive else ''
+        out.append(wrapper+f'<circle class="map-dot" cx="{position["x"]}" cy="{position["y"]}" r="{marker_radius}" fill="{colour}" stroke="white" stroke-width="3"/>')
         if show_position_numbers:
             out.append(f'<text x="{position["x"]}" y="{position["y"]+3.4}" text-anchor="middle" fill="white" font-size="9.5" font-weight="850" pointer-events="none">{html.escape(position["fixture"])}</text>')
         elif active and show_active_labels:
             out.append(f'<text x="{position["x"]+16}" y="{position["y"]-12}" fill="{colour}" font-size="15" font-weight="800">{html.escape(position["fixture"])}</text>')
-        out.append('</a>')
+        if interactive: out.append('</a>')
     out.append(f'<text x="380" y="34" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="19" font-weight="800">AREA D · FOH STORAGE</text>')
     out.append(f'<text x="380" y="880" text-anchor="middle" fill="{AREA_COLOURS["D"]}" font-size="17" font-weight="800">STORE ENTRANCE</text></svg>')
     return ''.join(out)
@@ -531,8 +569,33 @@ def render_maps(highlight_locations=(), selected_location=None, page="Locations"
             else:
                 chips=''.join(f'<span class="mobile-fixture-chip {"active" if item["id"]==selected_fixture else ""}">{html.escape(item["label"])}</span>' for item in fixtures)
             st.markdown(f'<div class="mobile-map-context" style="--area:{AREA_COLOURS[selected_area]}"><b>Area {selected_area}</b><span>Choose a fixture</span><div>{chips}</div></div>',unsafe_allow_html=True)
-        st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page,interactive=interactive)+'</div>',unsafe_allow_html=True)
-    else: st.markdown(foh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
+        if page=="Scan & Update" and not interactive:
+            with st.container(key="fast_boh_map"):
+                st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page,interactive=False)+'</div>',unsafe_allow_html=True)
+                for fixture in MAP_CONFIG.get("fixtures",[]):
+                    safe_id=re.sub(r"[^A-Za-z0-9_]","_",fixture["id"])
+                    st.button(
+                        f"Select {fixture['id']}",
+                        key=f"map_fixture_{safe_id}",
+                        on_click=choose_scan_fixture,
+                        args=(fixture["id"],),
+                    )
+        else:
+            st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page,interactive=interactive)+'</div>',unsafe_allow_html=True)
+    else:
+        if page=="Scan & Update" and not interactive:
+            with st.container(key="fast_foh_map"):
+                st.markdown(foh_map_svg(highlight_locations,selected_location,page,interactive=False),unsafe_allow_html=True)
+                for position in MAP_CONFIG["foh"].get("positions",[]):
+                    safe_id=re.sub(r"[^A-Za-z0-9_]","_",position["fixture"])
+                    st.button(
+                        f"Activate {position['fixture']}",
+                        key=f"map_foh_{safe_id}",
+                        on_click=choose_scan_foh_location,
+                        args=(position["location_id"],),
+                    )
+        else:
+            st.markdown(foh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
     st.caption("Click a fixture to inspect its grid. On the FOH map, click a position to open its contents.")
 
 def fixture_locations(fid):
@@ -638,10 +701,13 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
 .home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
-.st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:.42rem!important}}
-.st-key-main_navigation [data-testid="column"]{{width:100%!important;min-width:0!important;flex:unset!important}}
-.st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{min-height:44px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
+.st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:.7rem!important;width:100%!important}}
+.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="stColumn"],.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="column"]{{width:100%!important;min-width:0!important;max-width:none!important;flex:unset!important}}
+.st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{display:flex!important;min-height:48px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
 .st-key-main_navigation button{{display:flex!important;justify-content:center!important;align-items:center!important;gap:.38rem!important}}
+.st-key-fast_boh_map,.st-key-fast_foh_map{{position:relative!important;width:100%!important}}
+.st-key-fast_boh_map>.stElementContainer,.st-key-fast_foh_map>.stElementContainer{{margin:0!important}}
+{MAP_OVERLAY_CSS}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
 h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
