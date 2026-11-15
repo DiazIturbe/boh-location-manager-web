@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 100" role="img" aria-label="Stylised retail storage shelving">
+  <g fill="none" stroke="#90a7b8" stroke-width="2" opacity=".72">
+    <path d="M5 91h510M20 91V29h105v62M145 91V17h158v74M325 91V34h82v57M427 91V12h78v79"/>
+    <path d="M20 48h105M20 68h105M145 38h158M145 60h158M145 79h158M325 55h82M325 75h82M427 35h78M427 58h78M427 79h78"/>
+  </g>
+  <g fill="#dbe6ec" opacity=".9">
+    <rect x="31" y="34" width="28" height="11" rx="3"/><rect x="65" y="34" width="46" height="11" rx="3"/>
+    <rect x="30" y="52" width="54" height="12" rx="3"/><rect x="89" y="52" width="23" height="12" rx="3"/>
+    <rect x="158" y="23" width="47" height="11" rx="3"/><rect x="211" y="23" width="78" height="11" rx="3"/>
+    <rect x="158" y="43" width="80" height="13" rx="3"/><rect x="244" y="43" width="45" height="13" rx="3"/>
+    <rect x="339" y="40" width="54" height="11" rx="3"/><rect x="339" y="60" width="25" height="11" rx="3"/><rect x="370" y="60" width="23" height="11" rx="3"/>
+    <rect x="440" y="18" width="52" height="13" rx="3"/><rect x="440" y="40" width="23" height="13" rx="3"/><rect x="469" y="40" width="23" height="13" rx="3"/>
+  </g>
+  <g stroke="#176d52" fill="#eef7f2" stroke-width="2.5">
+    <path d="M272 18c0-10 16-10 16 0 0 8-8 15-8 15s-8-7-8-15z"/><circle cx="280" cy="18" r="3" fill="#176d52"/>
+    <path d="M371 25c0-9 14-9 14 0 0 7-7 13-7 13s-7-6-7-13z"/><circle cx="378" cy="25" r="2.7" fill="#176d52"/>
+  </g>
+</svg>
