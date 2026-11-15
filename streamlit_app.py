@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.4 · Complete partial-update maps"
+APP_VERSION = "Web 0.14.5 · Mobile fixture face highlighting"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -498,7 +498,8 @@ def location_area(location_id):
 def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations", interactive=True):
     highlighted={fixture_id(value) for value in highlight_locations if fixture_id(value)}
     selected_fixture=fixture_id(selected_location)
-    selected_area=(location_parts(selected_location) or {}).get("area")
+    selected_parts=location_parts(selected_location) or {}
+    selected_area=selected_parts.get("area")
     if not selected_area and highlighted:
         selected_area=next(iter(highlighted)).split("-",1)[0]
     canvas=MAP_CONFIG["canvas"]
@@ -517,16 +518,36 @@ def boh_map_svg(highlight_locations=(), selected_location=None, page="Locations"
     for fixture in MAP_CONFIG.get("fixtures",[]):
         fid=fixture["id"]; area_id=fixture["area"]; area_colour=AREA_COLOURS[area_id]
         active=fid in highlighted or fid==selected_fixture
+        is_mobile=str(fixture.get("label","")).upper().startswith("M")
+        related_sides={
+            parts["side"] for value in highlight_locations
+            if (parts:=location_parts(value)) and fixture_id(value)==fid
+        }
+        selected_side=selected_parts.get("side") if fid==selected_fixture else None
+        lit_sides={selected_side} if selected_side else related_sides
         in_selected_area=not selected_area or area_id==selected_area
         colour=area_colour if in_selected_area else "#aab3b8"
-        fill=area_colour if active else (area_colour if selected_area and area_id==selected_area else "#eef2f3")
-        opacity=".90" if active else (".10" if selected_area and area_id==selected_area else "1")
+        fill=("#eef2f3" if is_mobile else area_colour) if active else (area_colour if selected_area and area_id==selected_area else "#eef2f3")
+        opacity=("1" if is_mobile else ".90") if active else (".10" if selected_area and area_id==selected_area else "1")
         href=f'?page={quote(page)}&area={fixture["area"]}&fixture={quote(fid)}'
         wrapper=(f'<a href="{href}" target="_self" aria-label="Open {fid}">' if interactive else '')
         out.append(wrapper+'<g class="map-hit">')
         out.append(f'<rect x="{fixture["x"]}" y="{fixture["y"]}" width="{fixture["width"]}" height="{fixture["height"]}" rx="7" fill="{fill}" fill-opacity="{opacity}" stroke="{colour if active else "#9aa7ae"}" stroke-width="{4 if active else 1.5}"/>')
         tx=fixture["x"]+fixture["width"]/2; ty=fixture["y"]+22
-        out.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" fill="{"white" if active else NAVY}" font-size="15" font-weight="750">{html.escape(fixture["label"])}</text>')
+        if is_mobile:
+            # Local operational convention: Side 2 is shown on the left and Side 1 on the right.
+            half=fixture["width"]/2
+            for side,side_x in (("2",fixture["x"]+2),("1",fixture["x"]+half)):
+                face_active=side in lit_sides
+                face_fill=area_colour if face_active else (area_colour if active else "#eef2f3")
+                face_opacity=".92" if face_active else (".13" if active else "0")
+                out.append(f'<rect x="{side_x}" y="{fixture["y"]+2}" width="{half-2}" height="{fixture["height"]-4}" rx="5" fill="{face_fill}" fill-opacity="{face_opacity}"/>')
+                out.append(f'<text x="{side_x+(half-2)/2}" y="{fixture["y"]+fixture["height"]-9}" text-anchor="middle" fill="{"white" if face_active else colour}" font-size="10" font-weight="800">S{side}</text>')
+            out.append(f'<line x1="{fixture["x"]+half}" y1="{fixture["y"]+5}" x2="{fixture["x"]+half}" y2="{fixture["y"]+fixture["height"]-5}" stroke="{colour}" stroke-opacity=".38"/>')
+            out.append(f'<rect x="{tx-21}" y="{fixture["y"]+7}" width="42" height="21" rx="6" fill="white" fill-opacity=".92"/>')
+            out.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" fill="{colour}" font-size="14" font-weight="800">{html.escape(fixture["label"])}</text>')
+        else:
+            out.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" fill="{"white" if active else NAVY}" font-size="15" font-weight="750">{html.escape(fixture["label"])}</text>')
         if active:
             count=sum(1 for value in highlight_locations if fixture_id(value)==fid)
             if count:
