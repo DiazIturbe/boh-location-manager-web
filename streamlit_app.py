@@ -21,7 +21,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.3 · Interactive partial-update maps"
+APP_VERSION = "Web 0.14.4 · Complete partial-update maps"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -49,6 +49,11 @@ def map_overlay_css():
           f'.st-key-map_foh_{safe_id}{{position:absolute!important;left:{left:.3f}%!important;top:{top:.3f}%!important;width:34px!important;height:34px!important;z-index:8!important;opacity:.001!important;margin:0!important}}'
           f'.st-key-map_foh_{safe_id} [data-testid="stButton"],.st-key-map_foh_{safe_id} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
         )
+    for area_id,x,y,width,height in (("D",35,405,250,52),("E",35,470,250,52)):
+        rules.append(
+          f'.st-key-map_area_{area_id}{{position:absolute!important;left:{100*x/canvas["width"]:.3f}%!important;top:{100*y/canvas["height"]:.3f}%!important;width:{100*width/canvas["width"]:.3f}%!important;height:{100*height/canvas["height"]:.3f}%!important;z-index:9!important;opacity:.001!important;margin:0!important}}'
+          f'.st-key-map_area_{area_id} [data-testid="stButton"],.st-key-map_area_{area_id} button{{width:100%!important;height:100%!important;min-height:100%!important;margin:0!important;padding:0!important}}'
+        )
     return ''.join(rules)
 
 MAP_OVERLAY_CSS = map_overlay_css()
@@ -57,10 +62,20 @@ def choose_scan_fixture(fid):
     """Select a fixture inside the scan fragment without navigating the page."""
     st.session_state.scan_fixture_detail=fid
     st.session_state.scan_fixture_picker=fid
+    st.session_state.scan_area_context="BOH"
+
+def choose_scan_map_area(area_id):
+    """Open the operational control associated with Area D or Area E."""
+    st.session_state.scan_area_context=area_id
+    if area_id=="D":
+        st.session_state["map_view_Scan & Update"]="Store map (FOH)"
+    else:
+        st.session_state["map_view_Scan & Update"]="BOH overview"
 
 def choose_scan_foh_location(location):
     """Activate an exact FOH position from the in-page store map."""
     st.session_state.active_scan_location=location
+    st.session_state.scan_area_context="D"
     st.session_state.scan_feedback=f"Active destination changed to {location}."
 
 def asset_data_uri(relative_path, mime_type):
@@ -580,6 +595,8 @@ def render_maps(highlight_locations=(), selected_location=None, page="Locations"
                         on_click=choose_scan_fixture,
                         args=(fixture["id"],),
                     )
+                st.button("Open Area D FOH map",key="map_area_D",on_click=choose_scan_map_area,args=("D",))
+                st.button("Open Area E clear boxes",key="map_area_E",on_click=choose_scan_map_area,args=("E",))
         else:
             st.markdown('<div class="floor-map-shell">'+boh_map_svg(highlight_locations,map_location,page,interactive=interactive)+'</div>',unsafe_allow_html=True)
     else:
@@ -855,6 +872,7 @@ def scan_workspace():
         candidate=normalize_location(scanned)
         if valid_location(candidate):
             st.session_state.active_scan_location=candidate
+            st.session_state.scan_area_context=("E" if candidate.startswith("E-B") else "D" if candidate.startswith("FOH-D-") else "BOH")
             candidate_fixture=fixture_id(candidate)
             if candidate_fixture: st.session_state.scan_fixture_detail=candidate_fixture
             st.session_state.scan_feedback=f"Active destination changed to {candidate}."
@@ -895,6 +913,7 @@ def scan_workspace():
         )
         if picked_fixture:
             st.session_state.scan_fixture_detail=picked_fixture
+            st.session_state.scan_area_context="BOH"
         requested_fixture=st.session_state.get("scan_fixture_detail")
     else:
         requested_fixture=None
@@ -906,7 +925,16 @@ def scan_workspace():
         st.markdown("#### Select a fixture or FOH position")
         render_maps([active] if active else [],preview_location,"Scan & Update",interactive=False)
     with right:
-        if active and active.startswith("E-B"):
+        area_context=st.session_state.get("scan_area_context","BOH")
+        if area_context=="D":
+            st.markdown("#### Area D · FOH storage")
+            st.info("Choose an exact numbered position on the FOH map to activate it as the scanning destination.")
+            if active and active.startswith("FOH-D-"):
+                st.success(f"Active FOH position: {active}")
+        elif area_context=="E" and not (active and active.startswith("E-B")):
+            st.markdown("#### Area E · Clear boxes")
+            st.info("Choose a clear box below, then activate it as the scanning destination.")
+        elif active and active.startswith("E-B"):
             placement=container_placement(active)
             current_host=placement.get("physical_host")
             st.markdown(f"#### Place or move `{active}`")
@@ -952,6 +980,7 @@ def scan_workspace():
             selected_box=st.selectbox("Area E clear-box destination",box_ids,index=box_ids.index(active) if active in box_ids else 0)
             if st.button("Activate selected clear box",use_container_width=True):
                 st.session_state.active_scan_location=selected_box
+                st.session_state.scan_area_context="E"
                 st.session_state.pop("box_host_destination",None)
                 st.session_state.scan_feedback=f"Active destination changed to {selected_box}."
                 st.rerun(scope="fragment")
