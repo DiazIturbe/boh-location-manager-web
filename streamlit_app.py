@@ -9,6 +9,8 @@ import hmac
 import base64
 import hashlib
 import time
+import csv
+import io
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -21,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.14.7 · Reliable two-sided mobile fixtures"
+APP_VERSION = "Web 0.15.1 · Responsive spatial header"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -103,9 +105,27 @@ def asset_data_uri(relative_path, mime_type):
     return f"data:{mime_type};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 LOGO_URI = asset_data_uri("assets/ddi_logo_transparent.png", "image/png")
-HEADER_ART_URI = asset_data_uri("assets/launch_header_shelves.svg", "image/svg+xml")
 LOGO_HTML = f'<img class="boh-logo" src="{LOGO_URI}" alt="">' if LOGO_URI else ""
-HEADER_ART_HTML = f'<img class="boh-header-art" src="{HEADER_ART_URI}" alt="Stylised storage shelving">' if HEADER_ART_URI else ""
+HEADER_ART_HTML = '''
+<div class="boh-spatial-art" aria-hidden="true">
+  <div class="boh-scan-beam"></div>
+  <svg viewBox="0 0 430 150" role="presentation" focusable="false">
+    <path class="spatial-grid" d="M34 116 206 42l190 70-176 74zM119 80l190 73M163 61l190 72M77 98l181 75"/>
+    <g class="rack rack-back">
+      <path d="m139 76 72-31 31 12-73 32z"/><path d="m139 76 30 13v38l-30-12z"/><path d="m169 89 73-32v39l-73 31z"/>
+      <path class="shelf-line" d="m139 96 30 12 73-31"/>
+      <path class="active-box" d="m178 68 26-11 15 6-27 12z"/><path class="active-box-dark" d="m178 68 14 7v12l-14-6z"/>
+    </g>
+    <g class="rack rack-front">
+      <path d="m207 104 89-37 38 14-90 39z"/><path d="m207 104 37 16v43l-37-15z"/><path d="m244 120 90-39v44l-90 38z"/>
+      <path class="shelf-line" d="m207 126 37 15 90-38"/>
+      <path class="neutral-box" d="m251 118 27-12 15 6-28 12z"/><path class="neutral-box-side" d="m251 118 14 6v12l-14-6z"/>
+      <path class="active-box" d="m289 91 29-12 16 6-30 13z"/><path class="active-box-dark" d="m289 91 15 7v14l-15-7z"/>
+    </g>
+    <g class="spatial-pin pin-one"><circle class="pin-pulse" cx="199" cy="61" r="7"/><path d="M199 23c-8 0-14 6-14 14 0 10 14 21 14 21s14-11 14-21c0-8-6-14-14-14Z"/><circle cx="199" cy="36" r="4"/></g>
+    <g class="spatial-pin pin-two"><circle class="pin-pulse pin-delay" cx="312" cy="82" r="7"/><path d="M312 40c-8 0-14 6-14 14 0 10 14 21 14 21s14-11 14-21c0-8-6-14-14-14Z"/><circle cx="312" cy="53" r="4"/></g>
+  </svg>
+</div>'''
 LOCATION_RE = re.compile(r"^BOH-([ABC])-([FM]\d+)-S(\d+)-C(\d+)-L(\d+)$")
 AREA_COLOURS = {"A":"#0b5ea8", "B":"#087a49", "C":"#a20a50", "D":"#b56608", "E":"#7045a8"}
 
@@ -497,6 +517,104 @@ def latest_storage_report_html(scope, rows):
             sections.append(f'<section class="page area-e"><div class="head"><div><small>CLEAR BOX CONTENTS SHEET</small><h2>Area E · {box}</h2><p>Portable container contents</p></div><div class="route">{box}</div></div><table class="contents"><thead><tr><th>Collection</th><th>Description</th><th>Style–Colour</th><th>UPC</th></tr></thead><tbody>{detail}</tbody></table></section>')
     return '<!doctype html><html><head><meta charset="utf-8"><title>Location & Contents Sheets</title>'+css+'</head><body><section class="cover"><h1>Merchandise Location Manager</h1><h2>Location & Contents Sheets</h2><p>'+html.escape(scope)+' · Generated '+generated+'</p><p>Operational location records. Scan observations are not physical inventory quantities.</p></section>'+''.join(sections)+'</body></html>'
 
+@st.cache_data(ttl=60)
+def collection_names():
+    rows=query("""select distinct trim(collection) collection from catalogue_products
+      where nullif(trim(coalesce(collection,'')),'') is not null order by 1""")
+    return [row["collection"] for row in rows]
+
+@st.cache_data(ttl=30)
+def collection_plan_data(collection):
+    catalogue=query("""select normalized_upc,style_colour,description,department,collection
+      from catalogue_products where lower(trim(coalesce(collection,'')))=lower(trim(%s))""",(collection,))
+    assigned=query("""select a.location_id,a.normalized_upc,a.updated_at,
+      coalesce(p.style_colour,'') style_colour,coalesce(p.description,'') description,
+      coalesce(p.department,'') department,coalesce(p.collection,'') collection
+      from current_assignments a join catalogue_products p on p.normalized_upc=a.normalized_upc
+      where a.active and lower(trim(coalesce(p.collection,'')))=lower(trim(%s))
+      order by a.location_id,p.description,a.normalized_upc""",(collection,))
+    groups={}
+    areas=set()
+    for row in assigned:
+        logical=row["location_id"]
+        physical=logical
+        parts=location_parts(logical)
+        if parts:
+            key=f"Area {parts['area']} · {parts['fixture']} · Side {parts['side']} · Column {parts['column']}"
+            area=parts["area"]
+        elif logical.startswith("FOH-D-"):
+            key=f"Area D · Position {logical.rsplit('-',1)[-1]}"
+            area="D"
+        elif logical.startswith("E-B"):
+            placement=container_placement(logical)
+            physical=placement.get("physical_host") or ""
+            key=f"Area E · Clear Box {logical.replace('E-','')}"
+            area="E"
+        else:
+            key=logical; area="Other"
+        areas.add(area)
+        group=groups.setdefault(key,{"area":area,"styles":set(),"upcs":set(),"locations":set(),"physical_locations":set(),"rows":[]})
+        group["styles"].add(row["style_colour"] or row["normalized_upc"])
+        group["upcs"].add(row["normalized_upc"])
+        group["locations"].add(logical)
+        if physical: group["physical_locations"].add(physical)
+        group["rows"].append(dict(row,physical_location=physical))
+    return {
+      "catalogue_styles":len({row["style_colour"] or row["normalized_upc"] for row in catalogue}),
+      "assigned_locations":len({row["location_id"] for row in assigned}),
+      "areas":areas,"groups":groups,
+    }
+
+def collection_movement_csv(collection, groups):
+    stream=io.StringIO(); writer=csv.writer(stream)
+    writer.writerow(["Collection","Storage group","Logical location","Physical location","UPC","Style-Colour","Description","Department"])
+    for group_name,group in groups.items():
+        for row in group["rows"]:
+            writer.writerow([collection,group_name,row["location_id"],row.get("physical_location","") or "",row["normalized_upc"],row["style_colour"],row["description"],row["department"]])
+    return stream.getvalue().encode("utf-8-sig")
+
+def render_collection_planner():
+    st.subheader("Collection footprint and fragmentation")
+    st.caption("Read-only movement planning. Review where a collection is concentrated before changing any assignments.")
+    names=collection_names()
+    if not names:
+        st.info("No named collections are available in the catalogue."); return
+    collection=st.selectbox("Collection",names,key="collection_planning_collection")
+    plan=collection_plan_data(collection); groups=plan["groups"]
+    metric_values=[
+      ("Catalogue styles",plan["catalogue_styles"]),("Assigned locations",plan["assigned_locations"]),
+      ("Areas used",len(plan["areas"])),("Storage groups",len(groups)),
+      ("Isolated groups",sum(1 for value in groups.values() if len(value["upcs"])==1)),
+    ]
+    for column,(label,value) in zip(st.columns(5),metric_values): column.metric(label,value)
+    st.download_button("Export movement plan",collection_movement_csv(collection,groups),
+      file_name=f"collection_{re.sub(r'[^A-Za-z0-9]+','_',collection).strip('_')}_movement_plan.csv",mime="text/csv")
+    if not groups:
+        st.info("This collection has catalogue styles but no current storage assignments."); return
+    group_names=sorted(groups,key=lambda name:(groups[name]["area"],name))
+    chosen=st.selectbox("Concentration by fixture, side and column",group_names,key="collection_planning_group")
+    selected_group=groups[chosen]
+    all_physical=sorted({location for group in groups.values() for location in group["physical_locations"]})
+    selected_physical=sorted(selected_group["physical_locations"])
+    left,right=st.columns([.9,1.35])
+    with left:
+        st.markdown("#### Collection footprint")
+        render_maps(all_physical,selected_physical[0] if selected_physical else None,"Collection Planning",interactive=False)
+    with right:
+        table=[{"Storage group":name,"Styles":len(group["styles"]),"UPCs":len(group["upcs"]),"Locations":len(group["locations"]),"Area":group["area"]} for name,group in groups.items()]
+        st.dataframe(table,use_container_width=True,hide_index=True,height=300)
+        st.markdown(f"#### Selected concentration · {chosen}")
+        st.write(f"{len(selected_group['styles'])} style(s) · {len(selected_group['upcs'])} UPC(s) · {len(selected_group['locations'])} location(s)")
+        st.caption("Locations: "+", ".join(sorted(selected_group["locations"])))
+        boh_locations=[location for location in selected_physical if location_parts(location)]
+        if boh_locations:
+            render_product_front_views(boh_locations)
+        elif selected_group["area"]=="D":
+            st.info("This concentration is in FOH storage. Use the highlighted store-map position as the picking reference.")
+        elif selected_group["area"]=="E":
+            hosts=sorted(selected_group["physical_locations"])
+            st.info("Clear-box collection group"+(f" · physical host: {', '.join(hosts)}" if hosts else " · currently unplaced"))
+
 def location_parts(location_id):
     match=LOCATION_RE.match(location_id or "")
     if not match: return None
@@ -677,6 +795,7 @@ def render_maps(highlight_locations=(), selected_location=None, page="Locations"
         else:
             st.markdown(foh_map_svg(highlight_locations,selected_location,page),unsafe_allow_html=True)
     st.caption("Click a fixture to inspect its grid. On the FOH map, click a position to open its contents.")
+    return view
 
 def fixture_locations(fid):
     area,fixture=fid.split("-",1)
@@ -779,12 +898,29 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 [data-testid="stHeader"],header{{background:#f7f8fa!important;color:{NAVY}!important}}
 [data-testid="stToolbar"],[data-testid="stToolbar"] button{{color:{NAVY}!important}}
 [data-testid="stToolbar"] svg,header svg{{fill:{NAVY}!important;color:{NAVY}!important}}
-.boh-header{{min-height:92px;padding:.7rem 1.15rem;background:white;border-radius:14px;border:1px solid #e2e7eb;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden}}
-.boh-brand{{display:flex;align-items:center;gap:.75rem;min-width:0;position:relative;z-index:2}}
-.boh-logo{{width:34px;height:34px;object-fit:contain;flex:0 0 auto}}
-.boh-title{{color:{NAVY};font-size:1.55rem;font-weight:780;line-height:1.12;margin:0}}
-.boh-subtitle{{color:#65788b;font-size:.9rem;margin-top:.2rem}}
-.boh-header-art{{width:min(37%,520px);height:78px;object-fit:contain;object-position:right center;align-self:flex-end}}
+@keyframes boh-float{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-4px)}}}}
+@keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
+@keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
+.boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
+.boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
+.boh-brand{{display:flex;align-items:center;gap:.78rem;min-width:0;position:relative;z-index:4}}
+.boh-logo-tile{{width:46px;height:46px;border-radius:11px;background:#0f513d;display:grid;place-items:center;box-shadow:0 7px 16px rgba(23,109,82,.16);flex:0 0 auto}}
+.boh-logo{{width:31px;height:31px;object-fit:contain;flex:0 0 auto}}
+.boh-identity-copy{{padding-left:.78rem;border-left:1px solid #d7e3de;min-width:0}}
+.boh-kicker{{display:flex;align-items:center;gap:.38rem;color:{GREEN};font-size:.64rem;font-weight:850;letter-spacing:.12em;text-transform:uppercase;margin-bottom:.22rem}}
+.boh-kicker i{{display:block;width:15px;height:2px;border-radius:2px;background:{GREEN}}}
+.boh-title{{color:{NAVY};font-size:1.55rem;font-weight:800;line-height:1.08;margin:0;letter-spacing:-.015em}}
+.boh-subtitle{{color:#65788b;font-size:.86rem;margin-top:.22rem}}
+.boh-spatial-art{{position:absolute;right:.55rem;bottom:-.3rem;width:min(38%,515px);height:110px;z-index:1;pointer-events:none;user-select:none;opacity:.94;overflow:hidden}}
+.boh-spatial-art svg{{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 9px 12px rgba(35,56,75,.08))}}
+.spatial-grid{{fill:rgba(23,109,82,.035);stroke:#b8d1c7;stroke-width:1.2}}
+.rack>path{{fill:#f8fbfa;stroke:#809c92;stroke-width:1.2}}.rack .shelf-line{{fill:none;stroke:#9fb5ad}}
+.rack-back{{opacity:.78}}.rack-front{{animation:boh-float 6s ease-in-out infinite}}
+.rack .active-box{{fill:#39a57c;stroke:#176d52}}.rack .active-box-dark{{fill:#176d52;stroke:#0f513d}}
+.rack .neutral-box{{fill:#dce8e3;stroke:#78968b}}.rack .neutral-box-side{{fill:#b9cec6;stroke:#78968b}}
+.spatial-pin{{fill:#176d52;stroke:white;stroke-width:1.6;transform-box:fill-box;transform-origin:center;animation:boh-float 4.8s ease-in-out infinite}}.pin-two{{animation-delay:-2.1s}}
+.spatial-pin circle:not(.pin-pulse){{fill:white;stroke:none}}.spatial-pin .pin-pulse{{fill:none;stroke:#39a57c;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:boh-radar 2.5s ease-out infinite}}.spatial-pin .pin-delay{{animation-delay:1.2s}}
+.boh-scan-beam{{position:absolute;z-index:3;top:0;bottom:0;left:0;width:18%;background:linear-gradient(90deg,transparent,rgba(60,184,139,.12),transparent);animation:boh-sweep 7s linear infinite;pointer-events:none}}
 .read-only{{background:#eef7f2;color:{NAVY}!important;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}
 .session-row{{display:flex;justify-content:flex-end;margin:.15rem 0 .45rem}}
 .session-pill{{display:inline-flex;align-items:center;gap:.38rem;background:white;border:1px solid #dce3e6;border-radius:999px;padding:.3rem .65rem;color:#526a82;font-size:.78rem;font-weight:750}}
@@ -838,12 +974,16 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
 @media(max-width:700px){{
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
-  .boh-header{{min-height:82px!important;padding:.75rem .85rem!important;border-radius:10px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 70%,#eef7f2)!important;overflow:visible!important}}
+  .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
-  .boh-title{{font-size:1.18rem!important;line-height:1.18!important;margin:0!important;white-space:nowrap!important}}
-  .boh-subtitle{{font-size:.76rem!important;line-height:1.3!important;margin-top:.18rem!important}}
-  .boh-logo{{width:29px!important;height:29px!important}}
-  .boh-header-art{{display:none!important}}
+  .boh-logo-tile{{width:37px!important;height:37px!important;border-radius:9px!important}}
+  .boh-logo{{width:25px!important;height:25px!important}}
+  .boh-identity-copy{{padding-left:.58rem!important}}
+  .boh-kicker{{font-size:.52rem!important;letter-spacing:.08em!important;margin-bottom:.14rem!important}}
+  .boh-kicker i{{width:10px!important}}
+  .boh-title{{font-size:1.08rem!important;line-height:1.12!important;margin:0!important;white-space:nowrap!important}}
+  .boh-subtitle{{font-size:.71rem!important;line-height:1.25!important;margin-top:.14rem!important;white-space:nowrap!important}}
+  .boh-spatial-art{{display:none!important}}
   .session-row{{margin:.1rem 0 .5rem!important}}
   .st-key-main_navigation [data-testid="stHorizontalBlock"]{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.4rem!important}}
   .st-key-main_navigation button{{min-height:43px!important;justify-content:flex-start!important;padding:.42rem .65rem!important;font-size:.83rem!important}}
@@ -872,8 +1012,10 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   [class*="st-key-compartment_grid_"] p{{font-size:.76rem!important}}
   .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
 }}
+@media(min-width:701px) and (max-width:1050px){{.boh-spatial-art{{width:34%;opacity:.7}}.boh-title{{font-size:1.35rem}}}}
+@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam{{animation:none!important}}.boh-scan-beam{{display:none!important}}}}
 </style>
-<section class="boh-header"><div class="boh-brand">{LOGO_HTML}<div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
+<section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
 
 @st.fragment
 def scan_workspace():
@@ -1011,10 +1153,10 @@ def scan_workspace():
     left,right=st.columns([1.08,1])
     with left:
         st.markdown("#### Select a fixture or FOH position")
-        render_maps([active] if active else [],preview_location,"Scan & Update",interactive=False)
+        map_view=render_maps([active] if active else [],preview_location,"Scan & Update",interactive=False)
     with right:
         area_context=st.session_state.get("scan_area_context","BOH")
-        if area_context=="D":
+        if map_view=="Store map (FOH)":
             st.markdown("#### Area D · FOH storage")
             st.info("Choose an exact numbered position on the FOH map to activate it as the scanning destination.")
             if active and active.startswith("FOH-D-"):
@@ -1194,10 +1336,10 @@ elif page=="Find Product":
             st.dataframe(locations,use_container_width=True,hide_index=True)
             known=[row["physical_location"] for row in locations if row.get("physical_location")]
             st.markdown("#### Location visualization")
-            render_maps(known,known[0] if known else None,"Find Product")
-            render_product_front_views(known)
+            map_view=render_maps(known,known[0] if known else None,"Find Product")
+            if map_view=="BOH overview": render_product_front_views(known)
             requested_fixture=st.query_params.get("fixture")
-            if requested_fixture:
+            if map_view=="BOH overview" and requested_fixture:
                 preview_location=st.query_params.get("location") or (known[0] if len(known)==1 else None)
                 render_compartment_grid(requested_fixture,preview_location,"Find Product")
                 if preview_location:
@@ -1244,11 +1386,21 @@ elif page=="Locations":
         if contents: st.dataframe(contents,use_container_width=True,hide_index=True)
         else: st.info("This location has no current merchandise assignments.")
         st.markdown("#### Location visualization")
-        render_maps([visual_location] if visual_location else [],visual_location,"Locations")
+        map_view=render_maps([visual_location] if visual_location else [],visual_location,"Locations")
         requested_fixture=st.query_params.get("fixture") or fixture_id(visual_location)
-        if requested_fixture: render_compartment_grid(requested_fixture,visual_location,"Locations")
+        if map_view=="BOH overview" and requested_fixture: render_compartment_grid(requested_fixture,visual_location,"Locations")
 
 elif page=="Reports":
+    report_workspace=st.radio(
+        "Reports workspace",
+        ["Printable reports","Collection planning"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="reports_workspace",
+    )
+    if report_workspace=="Collection planning":
+        render_collection_planner()
+        st.stop()
     st.subheader("Printable storage maps and operational reports")
     st.caption("Review live PostgreSQL records, sort the preview by selecting a column heading, and download a staff-ready HTML report for printing.")
     report_types=["Location & Contents Sheets","Product Location List","Data Quality Check","Activity History"]
