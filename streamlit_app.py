@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.1 · Responsive spatial header"
+APP_VERSION = "Web 0.15.2 · Refined spatial header"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -904,7 +904,7 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
 .boh-brand{{display:flex;align-items:center;gap:.78rem;min-width:0;position:relative;z-index:4}}
-.boh-logo-tile{{width:46px;height:46px;border-radius:11px;background:#0f513d;display:grid;place-items:center;box-shadow:0 7px 16px rgba(23,109,82,.16);flex:0 0 auto}}
+.boh-logo-tile{{width:46px;height:46px;display:grid;place-items:center;flex:0 0 auto}}
 .boh-logo{{width:31px;height:31px;object-fit:contain;flex:0 0 auto}}
 .boh-identity-copy{{padding-left:.78rem;border-left:1px solid #d7e3de;min-width:0}}
 .boh-kicker{{display:flex;align-items:center;gap:.38rem;color:{GREEN};font-size:.64rem;font-weight:850;letter-spacing:.12em;text-transform:uppercase;margin-bottom:.22rem}}
