@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.2 · Refined spatial header"
+APP_VERSION = "Web 0.15.3 · Report-first workspace"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -1402,7 +1402,7 @@ elif page=="Reports":
         render_collection_planner()
         st.stop()
     st.subheader("Printable storage maps and operational reports")
-    st.caption("Review live PostgreSQL records, sort the preview by selecting a column heading, and download a staff-ready HTML report for printing.")
+    st.caption("Choose the report and range, then review the staff-ready printout. Source records remain available below when detailed inspection is needed.")
     report_types=["Location & Contents Sheets","Product Location List","Data Quality Check","Activity History"]
     control_a,control_b,control_c=st.columns([1.4,1.3,2.2])
     with control_a: report_type=st.selectbox("Report",report_types)
@@ -1425,11 +1425,45 @@ elif page=="Reports":
         report_error=str(exc)
     if report_error:
         st.error("The report could not be generated. No data was changed. Please retry after the application update finishes deploying.")
-    st.markdown(f"#### Report preview · {len(rows):,} row(s)")
-    if rows:
-        st.dataframe(rows,use_container_width=True,hide_index=True,height=520)
-    else: st.info("No records match the selected report and filter.")
     printable=latest_storage_report_html(scope,rows) if report_type=="Location & Contents Sheets" else operational_report_html(report_type,rows)
-    st.download_button("Download printable HTML",printable,file_name=re.sub(r'[^A-Za-z0-9]+','_',report_type).strip('_')+'.html',mime="text/html",type="primary")
-    if st.toggle("Show printable layout preview",value=False): components.html(printable,height=760,scrolling=True)
-    st.caption("Open the downloaded HTML in Safari or Chrome and choose Print. The online report is generated from the same live records shown above.")
+    st.markdown("#### Printable report preview")
+    preview_action,preview_note=st.columns([1,3])
+    with preview_action:
+        st.download_button(
+            "Download printable HTML",
+            printable,
+            file_name=re.sub(r'[^A-Za-z0-9]+','_',report_type).strip('_')+'.html',
+            mime="text/html",
+            type="primary",
+            use_container_width=True,
+        )
+    with preview_note:
+        st.caption(f"{len(rows):,} source record(s) included. Open the downloaded file in Safari or Chrome and choose Print.")
+    if rows:
+        components.html(printable,height=760,scrolling=True)
+    else:
+        st.info("No records match the selected report and filter.")
+
+    with st.expander(f"View report data · {len(rows):,} row(s)",expanded=False):
+        st.caption("Use this source-data view for checking details, sorting columns, or exporting records. It does not change the printable report.")
+        if rows:
+            data_view=st.radio(
+                "Table size",
+                ["Compact view","Expanded view"],
+                horizontal=True,
+                label_visibility="collapsed",
+                key="report_data_view",
+            )
+            table_height=300 if data_view=="Compact view" else 700
+            st.dataframe(rows,use_container_width=True,hide_index=True,height=table_height)
+            stream=io.StringIO()
+            writer=csv.DictWriter(stream,fieldnames=list(rows[0].keys()))
+            writer.writeheader(); writer.writerows(rows)
+            st.download_button(
+                "Download report data (CSV)",
+                stream.getvalue().encode("utf-8-sig"),
+                file_name=re.sub(r'[^A-Za-z0-9]+','_',report_type).strip('_')+'.csv',
+                mime="text/csv",
+            )
+        else:
+            st.caption("There is no source data to display for the current selection.")
