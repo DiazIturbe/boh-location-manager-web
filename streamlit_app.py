@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.4 · Print-efficient reports"
+APP_VERSION = "Web 0.15.5 · Layered interaction polish"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -904,8 +904,12 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 @keyframes boh-float{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-4px)}}}}
 @keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
 @keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
+@keyframes boh-depth-drift{{0%,100%{{transform:translate3d(0,0,0) scale(1)}}50%{{transform:translate3d(-1.5%,2%,0) scale(1.035)}}}}
+@keyframes boh-liquid-one{{0%,100%{{transform:translate(-10%,-12%) rotate(0deg) scale(1)}}35%{{transform:translate(42%,-18%) rotate(90deg) scale(1.25,.82)}}70%{{transform:translate(20%,34%) rotate(210deg) scale(.88,1.22)}}}}
+@keyframes boh-liquid-two{{0%,100%{{transform:translate(32%,24%) rotate(0deg) scale(1.1,.9)}}45%{{transform:translate(-28%,-6%) rotate(-120deg) scale(.82,1.25)}}75%{{transform:translate(8%,-25%) rotate(-220deg) scale(1.2,.85)}}}}
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
+.boh-header:after{{content:"";position:absolute;inset:-45% -8% -55% 42%;z-index:0;pointer-events:none;background:radial-gradient(circle at 24% 30%,rgba(57,165,124,.14),transparent 22%),radial-gradient(circle at 70% 65%,rgba(11,94,168,.08),transparent 20%),repeating-linear-gradient(135deg,rgba(23,109,82,.035) 0 1px,transparent 1px 18px);mask-image:linear-gradient(90deg,transparent,#000 34%);animation:boh-depth-drift 14s ease-in-out infinite;will-change:transform}}
 .boh-brand{{display:flex;align-items:center;gap:.78rem;min-width:0;position:relative;z-index:4}}
 .boh-logo-tile{{width:46px;height:46px;display:grid;place-items:center;flex:0 0 auto}}
 .boh-logo{{width:31px;height:31px;object-fit:contain;flex:0 0 auto}}
@@ -930,7 +934,7 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .session-pill.unlocked{{background:#eef7f2;border-color:#b9decd;color:{GREEN}}}.session-pill svg{{width:15px;height:15px;stroke:currentColor}}
 .home-label{{color:#526a82;font-size:.72rem;font-weight:800;letter-spacing:.09em;margin:.55rem 0 .35rem}}
 .home-metrics{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin:.75rem 0}}
-.home-metric{{background:white;border:1px solid #dce3e6;border-radius:10px;padding:.72rem .8rem;display:flex;align-items:center;gap:.68rem;min-height:82px}}
+.home-metric{{background:linear-gradient(145deg,#fff,#f7faf9);border:1px solid #dce3e6;border-radius:12px;padding:.72rem .8rem;display:flex;align-items:center;gap:.68rem;min-height:82px;box-shadow:5px 5px 13px rgba(35,56,75,.07),-5px -5px 13px rgba(255,255,255,.9)}}
 .home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
 .home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
@@ -938,6 +942,11 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="stColumn"],.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="column"]{{width:100%!important;min-width:0!important;max-width:none!important;flex:unset!important}}
 .st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{display:flex!important;min-height:48px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
 .st-key-main_navigation button{{display:flex!important;justify-content:center!important;align-items:center!important;gap:.38rem!important}}
+.st-key-main_navigation [data-testid="stBaseButton-primary"]{{position:relative!important;isolation:isolate!important;overflow:hidden!important;background:linear-gradient(135deg,#176d52,#0f5b44)!important;border-color:#176d52!important;box-shadow:0 9px 21px rgba(23,109,82,.2),inset 0 1px 0 rgba(255,255,255,.2)!important}}
+.st-key-main_navigation [data-testid="stBaseButton-primary"]:before,.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{content:"";position:absolute;z-index:-1;pointer-events:none;width:75%;height:175%;border-radius:44% 56% 62% 38%/52% 39% 61% 48%;filter:blur(1px);opacity:.62;will-change:transform}}
+.st-key-main_navigation [data-testid="stBaseButton-primary"]:before{{left:-32%;top:-62%;background:radial-gradient(circle at 35% 35%,#58cfa1 0 18%,#2b9b73 42%,transparent 70%);animation:boh-liquid-one 8s ease-in-out infinite}}
+.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{right:-30%;bottom:-72%;background:radial-gradient(circle at 50% 50%,#2f82a8 0 16%,#176d52 48%,transparent 72%);animation:boh-liquid-two 9.5s ease-in-out infinite}}
+.st-key-main_navigation [data-testid="stBaseButton-primary"] p,.st-key-main_navigation [data-testid="stBaseButton-primary"] span,.st-key-main_navigation [data-testid="stBaseButton-primary"] svg{{position:relative;z-index:2;color:white!important;fill:currentColor!important}}
 .st-key-fast_boh_map,.st-key-fast_foh_map{{position:relative!important;width:100%!important}}
 .st-key-fast_boh_map>.stElementContainer,.st-key-fast_foh_map>.stElementContainer{{margin:0!important}}
 {MAP_OVERLAY_CSS}
@@ -947,22 +956,24 @@ h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stRadio"] div[role="radiogroup"] label{{background:white!important;border:1px solid #dce3e6!important;border-radius:9px!important;padding:.42rem .65rem!important;margin:.08rem!important}}
 [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked){{background:#eef7f2!important;border-color:{GREEN}!important}}
 [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) p{{color:{GREEN}!important;font-weight:750!important}}
-div[data-baseweb="select"]>div,[data-testid="stTextInput"] input{{background:white!important;color:{NAVY}!important;border-color:#cfd8dd!important;-webkit-text-fill-color:{NAVY}!important}}
+div[data-baseweb="select"]>div,[data-testid="stTextInput"] input{{background:#fbfcfc!important;color:{NAVY}!important;border-color:#cfd8dd!important;-webkit-text-fill-color:{NAVY}!important;box-shadow:inset 2px 2px 5px rgba(35,56,75,.06),inset -2px -2px 5px rgba(255,255,255,.95)!important}}
 div[data-baseweb="select"] svg{{fill:{NAVY}!important}}
 div[role="listbox"],div[role="option"]{{background:white!important;color:{NAVY}!important}}
 div[role="option"]:hover,div[role="option"][aria-selected="true"]{{background:#eef7f2!important;color:{GREEN}!important}}
 [data-testid="stTextInput"] input::placeholder{{color:#8a99a5!important;-webkit-text-fill-color:#8a99a5!important}}
 [data-testid="InputInstructions"]{{display:none!important}}
 [data-testid="stTextInput"] input[type="password"]{{padding-right:3rem!important}}
-[data-testid="stMetric"]{{background:white;border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:10px}}
+[data-testid="stMetric"]{{background:linear-gradient(145deg,#fff,#f7f9f9);border:1px solid #e2e7eb;padding:.7rem 1rem;border-radius:12px;box-shadow:4px 4px 11px rgba(35,56,75,.055),-4px -4px 11px rgba(255,255,255,.9)}}
 [data-testid="stMetric"] *{{color:{NAVY}!important}}
 .floor-svg,.foh-svg{{width:100%;height:auto;max-height:520px;background:white;border:1px solid #e2e7eb;border-radius:14px;padding:.45rem}}
 .floor-map-shell{{width:100%;overflow-x:auto;overscroll-behavior-inline:contain}}
 .mobile-map-context{{display:none}}
 .map-hit,.map-dot{{cursor:pointer;transition:filter .15s ease,opacity .15s ease}}.map-hit:hover,.map-dot:hover{{filter:brightness(.88)}}
 .map-note{{background:white;color:{NAVY};border-left:5px solid #526a82;padding:.65rem .8rem;border-radius:7px;margin-top:.6rem}}
-.mini-front-wrap{{display:grid;gap:.7rem}}.mini-face{{background:white;border:1px solid #dce3e6;border-radius:12px;padding:.65rem;overflow:hidden}}.mini-face-title{{font-weight:800;color:{NAVY};margin:0 0 .45rem}}.mini-face table{{border-collapse:separate;border-spacing:4px;width:100%;table-layout:fixed}}.mini-face th{{font-size:.72rem;color:#526a82;text-align:center}}.mini-face td{{height:39px;background:#f1f4f5;border:1px solid #d6dee2;border-radius:5px;text-align:center;color:{NAVY};font-size:.78rem}}.mini-face td span{{font-size:1.05rem}}.mini-face td small{{display:block;font-size:.58rem;color:#738494}}.mini-face td.product-hit,.mini-face td.product-hit small{{color:white!important}}.mini-face td.product-hit b{{font-size:.65rem;letter-spacing:.03em}}.mini-face td.missing{{background:#fafafa;color:#b7c0c5}}
-button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background:white!important;border-color:#cfd8dd!important}}
+.mini-front-wrap{{display:grid;gap:.7rem}}.mini-face{{background:linear-gradient(145deg,#fff,#f8faf9);border:1px solid #dce3e6;border-radius:12px;padding:.65rem;overflow:hidden;box-shadow:4px 4px 12px rgba(35,56,75,.055),-4px -4px 12px rgba(255,255,255,.9)}}.mini-face-title{{font-weight:800;color:{NAVY};margin:0 0 .45rem}}.mini-face table{{border-collapse:separate;border-spacing:4px;width:100%;table-layout:fixed}}.mini-face th{{font-size:.72rem;color:#526a82;text-align:center}}.mini-face td{{height:39px;background:#f1f4f5;border:1px solid #d6dee2;border-radius:5px;text-align:center;color:{NAVY};font-size:.78rem}}.mini-face td span{{font-size:1.05rem}}.mini-face td small{{display:block;font-size:.58rem;color:#738494}}.mini-face td.product-hit,.mini-face td.product-hit small{{color:white!important}}.mini-face td.product-hit b{{font-size:.65rem;letter-spacing:.03em}}.mini-face td.missing{{background:#fafafa;color:#b7c0c5}}
+button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background:linear-gradient(145deg,#fff,#f5f7f7)!important;border-color:#d3dce0!important;box-shadow:3px 3px 8px rgba(35,56,75,.075),-3px -3px 8px rgba(255,255,255,.95),inset 0 0 0 rgba(35,56,75,0)!important;transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease!important}}
+button:hover,[data-testid="stBaseButton-secondary"]:hover{{transform:translateY(-1px);border-color:#aebfc5!important;box-shadow:5px 5px 11px rgba(35,56,75,.09),-4px -4px 10px rgba(255,255,255,.98)!important}}
+button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translateY(0);box-shadow:inset 2px 2px 5px rgba(35,56,75,.11),inset -2px -2px 5px rgba(255,255,255,.9)!important}}
 [data-testid="stBaseButton-primary"]{{color:white!important;background:{GREEN}!important;border-color:{GREEN}!important}}
 [data-testid="stBaseButton-primary"] *{{color:white!important}}
 .st-key-compartment_grid_A{{--area:#0b5ea8}}.st-key-compartment_grid_B{{--area:#087a49}}.st-key-compartment_grid_C{{--area:#a20a50}}
@@ -978,6 +989,7 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
+  .boh-header:after{{opacity:.45!important;animation:none!important;inset:-20% -20% -35% 28%!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
   .boh-logo-tile{{width:37px!important;height:37px!important;border-radius:9px!important}}
   .boh-logo{{width:25px!important;height:25px!important}}
@@ -990,6 +1002,7 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   .session-row{{margin:.1rem 0 .5rem!important}}
   .st-key-main_navigation [data-testid="stHorizontalBlock"]{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.4rem!important}}
   .st-key-main_navigation button{{min-height:43px!important;justify-content:flex-start!important;padding:.42rem .65rem!important;font-size:.83rem!important}}
+  .st-key-main_navigation [data-testid="stBaseButton-primary"]:before,.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{animation:none!important;opacity:.32!important}}
   .home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.5rem!important}}
   .home-metric{{min-height:72px!important;padding:.6rem!important}}
   .home-metric svg{{width:24px!important;height:24px!important}}
@@ -1016,7 +1029,7 @@ button,[data-testid="stBaseButton-secondary"]{{color:{NAVY}!important;background
   .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
 }}
 @media(min-width:701px) and (max-width:1050px){{.boh-spatial-art{{width:34%;opacity:.7}}.boh-title{{font-size:1.35rem}}}}
-@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam{{animation:none!important}}.boh-scan-beam{{display:none!important}}}}
+@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after,.st-key-main_navigation [data-testid="stBaseButton-primary"]:before,.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{animation:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
 </style>
 <section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
 
