@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.16.1 · Reliable brand rail + minimal scan input"
+APP_VERSION = "Web 0.16.2 · Smooth parallax-to-context transition"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -939,10 +939,9 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 @keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
 @keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
-.boh-header.banner-floating{{position:fixed!important;top:3.1rem!important;left:50%!important;transform:translateX(-50%)!important;width:min(1540px,calc(100vw - 3rem))!important;min-height:48px!important;height:48px!important;padding:.35rem .8rem!important;margin:0!important;border-radius:0 0 12px 12px!important;z-index:995!important;box-shadow:0 9px 24px rgba(35,56,75,.14)!important;background:rgba(255,255,255,.96)!important;backdrop-filter:blur(12px)}}
-.boh-header.banner-floating .boh-logo-tile{{width:30px!important;height:30px!important}}.boh-header.banner-floating .boh-logo{{width:23px!important;height:23px!important}}.boh-header.banner-floating .boh-identity-copy{{border-left:0!important;padding-left:.35rem!important}}.boh-header.banner-floating .boh-kicker,.boh-header.banner-floating .boh-subtitle,.boh-header.banner-floating .boh-spatial-art{{display:none!important}}.boh-header.banner-floating .boh-title{{font-size:.92rem!important;white-space:nowrap!important}}
 .boh-context-label{{display:none;align-items:center;gap:.45rem;color:{GREEN};font-size:.84rem;font-weight:800;white-space:nowrap}}.boh-context-label:before{{content:"";display:block;width:1px;height:22px;background:#cad8d2;margin:0 .25rem}}
-.boh-header.banner-floating .boh-context-label{{display:flex;animation:boh-context-in .2s ease-out both}}@keyframes boh-context-in{{from{{opacity:0;transform:translateX(8px)}}to{{opacity:1;transform:translateX(0)}}}}
+.boh-compact-rail{{position:fixed;top:3.1rem;left:50%;width:min(1540px,calc(100vw - 3rem));height:48px;z-index:995;display:flex;align-items:center;padding:.35rem .8rem;background:rgba(255,255,255,.96);border:1px solid #dce6e1;border-top:0;border-left:5px solid {GREEN};border-radius:0 0 12px 12px;box-shadow:0 9px 24px rgba(35,56,75,.14);backdrop-filter:blur(12px);opacity:0;pointer-events:none;transform:translate(-50%,-125%);transition:transform .28s cubic-bezier(.2,.75,.25,1),opacity .2s ease;will-change:transform,opacity}}
+.boh-compact-rail.visible{{opacity:1;pointer-events:auto;transform:translate(-50%,0)}}.compact-brand{{display:flex;align-items:center;gap:.55rem;min-width:0}}.compact-logo{{width:27px;height:27px;display:grid;place-items:center}}.compact-logo .boh-logo{{width:23px;height:23px}}.compact-title{{font-size:.88rem;font-weight:820;color:{NAVY};white-space:nowrap}}.compact-divider{{width:1px;height:22px;background:#cad8d2;margin:0 .18rem}}.compact-section{{font-size:.84rem;font-weight:800;color:{GREEN};white-space:nowrap}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
 .boh-header:after{{content:"";position:absolute;inset:-12%;z-index:0;pointer-events:none;background:radial-gradient(circle at 68% 34%,rgba(57,165,124,.12),transparent 29%),radial-gradient(circle at 91% 70%,rgba(11,94,168,.07),transparent 24%),repeating-linear-gradient(135deg,rgba(23,109,82,.025) 0 1px,transparent 1px 18px);opacity:.9;transform:translate3d(0,var(--boh-scroll-offset,0px),0) scale(1.04);transition:transform .08s linear;will-change:transform}}
 .boh-brand{{display:flex;align-items:center;gap:.78rem;min-width:0;position:relative;z-index:4}}
@@ -1044,8 +1043,8 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
-  .boh-header.banner-floating{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;transform:none!important;width:auto!important;height:43px!important;min-height:43px!important;padding:.3rem .55rem!important;border-radius:0 0 10px 10px!important}}
-  .boh-header.banner-floating .boh-title{{display:none!important}}.boh-header.banner-floating .boh-context-label:before{{display:none!important}}.boh-header.banner-floating .boh-context-label{{font-size:.82rem!important}}
+  .boh-compact-rail{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;width:auto!important;height:43px!important;padding:.3rem .55rem!important;border-radius:0 0 10px 10px!important;transform:translateY(-125%)!important}}
+  .boh-compact-rail.visible{{transform:translateY(0)!important}}.compact-title,.compact-divider{{display:none!important}}.compact-section{{font-size:.82rem!important}}
   .boh-header:after{{opacity:.42!important;inset:-8%!important;transform:none!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
   .boh-logo-tile{{width:37px!important;height:37px!important;border-radius:9px!important}}
@@ -1094,9 +1093,10 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
 }}
 @media(min-width:701px) and (max-width:1050px){{.boh-spatial-art{{width:34%;opacity:.7}}.boh-title{{font-size:1.35rem}}}}
-@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after,.boh-context-label{{animation:none!important;transition:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
+@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after,.boh-context-label,.boh-compact-rail{{animation:none!important;transition:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
 </style>
-<section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div><div class="boh-context-label">{banner_context}</div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
+<section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>
+<section class="boh-compact-rail" aria-label="Current workspace"><div class="compact-brand"><div class="compact-logo">{LOGO_HTML}</div><div class="compact-title">MERCHANDISE LOCATION MANAGER</div><div class="compact-divider"></div><div class="compact-section">{banner_context}</div></div></section>""",unsafe_allow_html=True)
 components.html(
     """<script>
     (() => {
@@ -1108,11 +1108,12 @@ components.html(
         const update = () => {
           scheduled = false;
           const header = parentDocument.querySelector('.boh-header');
+          const compactRail = parentDocument.querySelector('.boh-compact-rail');
           const anchor = parentDocument.querySelector('#boh-banner-anchor');
-          if (!header || !anchor) return;
+          if (!header || !compactRail || !anchor) return;
           const scrollTop = scrollSurface.scrollTop || parentWindow.scrollY || 0;
           const floating = anchor.getBoundingClientRect().top < -82;
-          header.classList.toggle('banner-floating', floating);
+          compactRail.classList.toggle('visible', floating);
           const y = floating ? 0 : Math.max(-12, Math.min(20, scrollTop * .12));
           header.style.setProperty('--boh-scroll-offset', `${y}px`);
           header.style.setProperty('--boh-art-offset', `${-y * .55}px`);
