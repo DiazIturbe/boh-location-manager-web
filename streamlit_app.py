@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.16.0 · Spatial coverage + contextual brand rail"
+APP_VERSION = "Web 0.16.1 · Reliable brand rail + minimal scan input"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -934,6 +934,7 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 [data-testid="stHeader"],header{{background:#f7f8fa!important;color:{NAVY}!important}}
 [data-testid="stToolbar"],[data-testid="stToolbar"] button{{color:{NAVY}!important}}
 [data-testid="stToolbar"] svg,header svg{{fill:{NAVY}!important;color:{NAVY}!important}}
+#boh-banner-anchor,#scanner-dock-anchor{{height:1px;width:1px;pointer-events:none}}
 @keyframes boh-float{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-4px)}}}}
 @keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
 @keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
@@ -985,18 +986,18 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 {MAP_OVERLAY_CSS}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
 .st-key-scanner_dock{{position:relative;background:#f7f8fa;border:1px solid #bfd4ca;border-top:4px solid {GREEN};border-radius:14px;padding:.65rem .8rem .55rem;margin:.55rem 0 1rem;box-shadow:0 8px 22px rgba(35,56,75,.08)}}
-.st-key-scanner_dock.scanner-floating{{position:fixed!important;left:50%!important;right:auto!important;bottom:.65rem!important;top:auto!important;transform:translateX(-50%)!important;width:min(760px,calc(100vw - 2rem))!important;z-index:999!important;padding:.38rem .48rem!important;margin:0!important;background:rgba(247,248,250,.975);border-top-width:3px!important;box-shadow:0 14px 34px rgba(35,56,75,.18);backdrop-filter:blur(12px)}}
+.st-key-scanner_dock.scanner-floating{{position:fixed!important;left:50%!important;right:auto!important;bottom:.65rem!important;top:auto!important;transform:translateX(-50%)!important;width:min(610px,calc(100vw - 2rem))!important;z-index:999!important;display:grid!important;grid-template-columns:minmax(110px,190px) minmax(280px,1fr)!important;gap:.4rem!important;align-items:center!important;padding:.34rem .42rem!important;margin:0!important;background:rgba(247,248,250,.975);border-top-width:3px!important;box-shadow:0 12px 28px rgba(35,56,75,.16);backdrop-filter:blur(12px)}}
 .st-key-scanner_dock [data-testid="stForm"]{{background:white;border:1px solid #d7e2de;border-radius:11px;padding:.55rem .65rem!important}}
 .st-key-scanner_dock [data-testid="stTextInput"] input{{min-height:3rem!important;font-size:1.02rem!important;border:2px solid #a9c9bb!important;background:#fff!important;box-shadow:0 0 0 4px rgba(23,109,82,.06)!important}}
-.st-key-scanner_dock.scanner-floating .scanner-ready{{padding:.3rem .48rem!important;margin:0 0 .3rem!important;min-height:0!important}}
+.st-key-scanner_dock.scanner-floating .scanner-ready{{padding:.3rem .45rem!important;margin:0!important;min-height:2.45rem!important;max-width:190px!important;overflow:hidden!important}}
 .st-key-scanner_dock.scanner-floating .scanner-ready>div>span,.st-key-scanner_dock.scanner-floating .scanner-ready>span{{display:none!important}}
-.st-key-scanner_dock.scanner-floating .scanner-ready strong{{font-size:.78rem!important;line-height:1.2!important}}
+.st-key-scanner_dock.scanner-floating .scanner-ready strong{{display:block!important;max-width:170px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;font-size:.7rem!important;line-height:1.2!important}}
 .st-key-scanner_dock.scanner-floating .scan-last{{display:none!important}}
-.st-key-scanner_dock.scanner-floating [data-testid="stForm"]{{display:grid!important;grid-template-columns:minmax(0,1fr) 145px!important;gap:.45rem!important;align-items:end!important;padding:.32rem .4rem!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stForm"]{{display:block!important;padding:.24rem .3rem!important;margin:0!important}}
 .st-key-scanner_dock.scanner-floating [data-testid="stForm"]>[data-testid="stElementContainer"]{{margin:0!important}}
 .st-key-scanner_dock.scanner-floating [data-testid="stWidgetLabel"]{{display:none!important}}
-.st-key-scanner_dock.scanner-floating [data-testid="stTextInput"] input{{min-height:2.55rem!important;font-size:.9rem!important;box-shadow:none!important}}
-.st-key-scanner_dock.scanner-floating button{{min-height:2.55rem!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stTextInput"] input{{min-height:2.45rem!important;font-size:.86rem!important;box-shadow:none!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stFormSubmitButton"],.st-key-scanner_dock.scanner-floating form button{{display:none!important}}
 .scanner-ready{{display:flex;align-items:center;justify-content:space-between;gap:.7rem;background:#eef7f2;border-left:6px solid var(--scan-colour);border-radius:8px;padding:.58rem .72rem;margin:0 0 .55rem}}
 .scanner-ready strong{{display:block;color:var(--scan-colour)!important;font-size:.98rem}}.scanner-ready span{{color:#526a82!important;font-size:.74rem}}.scanner-ready code{{color:{NAVY};font-weight:800}}
 .scanner-empty{{background:#fff8e9;border-left-color:#b56608}}.scanner-empty strong{{color:#8f5007!important}}
@@ -1060,10 +1061,11 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .st-key-main_navigation button{{min-height:43px!important;justify-content:flex-start!important;padding:.42rem .65rem!important;font-size:.83rem!important}}
   .st-key-scanner_dock [data-testid="stForm"]{{padding:.42rem!important}}
   .st-key-scanner_dock [data-testid="stTextInput"] input{{min-height:2.9rem!important;font-size:.97rem!important}}
-  .st-key-scanner_dock.scanner-floating{{left:.45rem!important;right:.45rem!important;bottom:.4rem!important;transform:none!important;width:auto!important;padding:.35rem!important;border-radius:12px!important}}
-  .st-key-scanner_dock.scanner-floating [data-testid="stForm"]{{grid-template-columns:minmax(0,1fr) 92px!important;gap:.3rem!important;padding:.28rem!important}}
-  .st-key-scanner_dock.scanner-floating [data-testid="stTextInput"] input,.st-key-scanner_dock.scanner-floating button{{min-height:2.45rem!important;font-size:.78rem!important}}
-  .st-key-scanner_dock.scanner-floating .scanner-ready strong{{font-size:.7rem!important}}
+  .st-key-scanner_dock.scanner-floating{{left:.45rem!important;right:.45rem!important;bottom:.4rem!important;transform:none!important;width:auto!important;grid-template-columns:minmax(88px,120px) minmax(0,1fr)!important;padding:.3rem!important;border-radius:12px!important}}
+  .st-key-scanner_dock.scanner-floating .scanner-ready{{max-width:120px!important;padding:.25rem .32rem!important}}
+  .st-key-scanner_dock.scanner-floating .scanner-ready strong{{max-width:105px!important;font-size:.62rem!important}}
+  .st-key-scanner_dock.scanner-floating [data-testid="stForm"]{{padding:.2rem!important}}
+  .st-key-scanner_dock.scanner-floating [data-testid="stTextInput"] input{{min-height:2.35rem!important;font-size:.78rem!important}}
   .scanner-ready{{padding:.48rem .58rem!important}}.scanner-ready strong{{font-size:.86rem!important}}.scanner-ready span{{font-size:.69rem!important}}
   .help-grid{{grid-template-columns:1fr!important}}
   .home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.5rem!important}}
@@ -1102,8 +1104,6 @@ components.html(
         const parentWindow = window.parent;
         const parentDocument = parentWindow.document;
         const scrollSurface = parentDocument.querySelector('[data-testid="stAppViewContainer"]') || parentWindow;
-        if (parentWindow.__bohChromeV3Installed) return;
-        parentWindow.__bohChromeV3Installed = true;
         let scheduled = false;
         const update = () => {
           scheduled = false;
@@ -1123,9 +1123,21 @@ components.html(
             parentWindow.requestAnimationFrame(update);
           }
         };
-        scrollSurface.addEventListener('scroll', requestUpdate, {passive:true});
-        parentWindow.addEventListener('scroll', requestUpdate, {passive:true});
-        parentWindow.addEventListener('resize', requestUpdate, {passive:true});
+        if (!parentWindow.__bohChromeV4Installed) {
+          parentWindow.__bohChromeV4Installed = true;
+          scrollSurface.addEventListener('scroll', requestUpdate, {passive:true});
+          parentWindow.addEventListener('scroll', requestUpdate, {passive:true});
+          parentWindow.addEventListener('resize', requestUpdate, {passive:true});
+        }
+        if (parentWindow.__bohBannerObserver) parentWindow.__bohBannerObserver.disconnect();
+        try {
+          parentWindow.__bohBannerObserver = new parentWindow.IntersectionObserver(
+            () => update(),
+            {threshold:[0,1],rootMargin:'-82px 0px 0px 0px'}
+          );
+          const bannerAnchor = parentDocument.querySelector('#boh-banner-anchor');
+          if (bannerAnchor) parentWindow.__bohBannerObserver.observe(bannerAnchor);
+        } catch (error) {}
         update();
       } catch (error) {}
     })();
