@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.8 · Compact scanner strip + operational home"
+APP_VERSION = "Web 0.15.9 · Reliable sticky controls + compact brand rail"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -312,10 +312,10 @@ def reconciliation():
 def home_spatial_locations():
     """Return occupied fixed locations, including physical hosts of placed boxes."""
     rows=query("""select distinct location_id from current_assignments
-      where active and location_id like 'BOH-%'
+      where active and location_id like %s
       union select distinct parent_id location_id from current_container_placements
-      where parent_type='LOCATION' and parent_id like 'BOH-%'
-      order by location_id""")
+      where parent_type='LOCATION' and parent_id like %s
+      order by location_id""",("BOH-%","BOH-%"))
     return [row["location_id"] for row in rows]
 
 def recent_operational_activity(limit=5):
@@ -913,6 +913,7 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
         behaviour=("Click an exact cell to choose it as the box's physical host." if selection_key else ("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination."))
         st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
 
+st.markdown('<div id="boh-banner-anchor" aria-hidden="true"></div>',unsafe_allow_html=True)
 st.markdown(f"""<style>
 :root{{color-scheme:light!important}}
 html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{background:#f7f8fa!important;color:{NAVY}!important;color-scheme:light!important}}
@@ -923,6 +924,8 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 @keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
 @keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
+.boh-header.banner-floating{{position:fixed!important;top:3.1rem!important;left:50%!important;transform:translateX(-50%)!important;width:min(1540px,calc(100vw - 3rem))!important;min-height:48px!important;height:48px!important;padding:.35rem .8rem!important;margin:0!important;border-radius:0 0 12px 12px!important;z-index:995!important;box-shadow:0 9px 24px rgba(35,56,75,.14)!important;background:rgba(255,255,255,.96)!important;backdrop-filter:blur(12px)}}
+.boh-header.banner-floating .boh-logo-tile{{width:30px!important;height:30px!important}}.boh-header.banner-floating .boh-logo{{width:23px!important;height:23px!important}}.boh-header.banner-floating .boh-identity-copy{{border-left:0!important;padding-left:.35rem!important}}.boh-header.banner-floating .boh-kicker,.boh-header.banner-floating .boh-subtitle,.boh-header.banner-floating .boh-spatial-art{{display:none!important}}.boh-header.banner-floating .boh-title{{font-size:.92rem!important;white-space:nowrap!important}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
 .boh-header:after{{content:"";position:absolute;inset:-12%;z-index:0;pointer-events:none;background:radial-gradient(circle at 68% 34%,rgba(57,165,124,.12),transparent 29%),radial-gradient(circle at 91% 70%,rgba(11,94,168,.07),transparent 24%),repeating-linear-gradient(135deg,rgba(23,109,82,.025) 0 1px,transparent 1px 18px);opacity:.9;transform:translate3d(0,var(--boh-scroll-offset,0px),0) scale(1.04);transition:transform .08s linear;will-change:transform}}
 .boh-brand{{display:flex;align-items:center;gap:.78rem;min-width:0;position:relative;z-index:4}}
@@ -1024,6 +1027,7 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
+  .boh-header.banner-floating{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;transform:none!important;width:auto!important;height:43px!important;min-height:43px!important;padding:.3rem .55rem!important;border-radius:0 0 10px 10px!important}}
   .boh-header:after{{opacity:.42!important;inset:-8%!important;transform:none!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
   .boh-logo-tile{{width:37px!important;height:37px!important;border-radius:9px!important}}
@@ -1080,23 +1084,31 @@ components.html(
       try {
         const parentWindow = window.parent;
         const parentDocument = parentWindow.document;
-        if (parentWindow.__bohParallaxInstalled) return;
-        parentWindow.__bohParallaxInstalled = true;
+        const scrollSurface = parentDocument.querySelector('[data-testid="stAppViewContainer"]') || parentWindow;
+        if (parentWindow.__bohChromeV3Installed) return;
+        parentWindow.__bohChromeV3Installed = true;
         let scheduled = false;
         const update = () => {
           scheduled = false;
           const header = parentDocument.querySelector('.boh-header');
-          if (!header) return;
-          const y = Math.max(-12, Math.min(18, parentWindow.scrollY * .055));
+          const anchor = parentDocument.querySelector('#boh-banner-anchor');
+          if (!header || !anchor) return;
+          const scrollTop = scrollSurface.scrollTop || parentWindow.scrollY || 0;
+          const floating = anchor.getBoundingClientRect().top < 42;
+          header.classList.toggle('banner-floating', floating);
+          const y = floating ? 0 : Math.max(-12, Math.min(18, scrollTop * .055));
           header.style.setProperty('--boh-scroll-offset', `${y}px`);
           header.style.setProperty('--boh-art-offset', `${-y * .32}px`);
         };
-        parentWindow.addEventListener('scroll', () => {
+        const requestUpdate = () => {
           if (!scheduled) {
             scheduled = true;
             parentWindow.requestAnimationFrame(update);
           }
-        }, {passive:true});
+        };
+        scrollSurface.addEventListener('scroll', requestUpdate, {passive:true});
+        parentWindow.addEventListener('scroll', requestUpdate, {passive:true});
+        parentWindow.addEventListener('resize', requestUpdate, {passive:true});
         update();
       } catch (error) {}
     })();
@@ -1184,6 +1196,7 @@ def scan_workspace():
             """<script>
             const parentWindow = window.parent;
             const root = parentWindow.document;
+            const scrollSurface = root.querySelector('[data-testid="stAppViewContainer"]') || parentWindow;
             const updateScannerDock = () => {
               try {
                 const anchor = root.querySelector('#scanner-dock-anchor');
@@ -1192,11 +1205,21 @@ def scan_workspace():
                 dock.classList.toggle('scanner-floating', anchor.getBoundingClientRect().top < 42);
               } catch (error) {}
             };
-            if (!parentWindow.__bohScannerDockInstalled) {
-              parentWindow.__bohScannerDockInstalled = true;
+            if (!parentWindow.__bohScannerDockV2Installed) {
+              parentWindow.__bohScannerDockV2Installed = true;
+              scrollSurface.addEventListener('scroll', updateScannerDock, {passive:true});
               parentWindow.addEventListener('scroll', updateScannerDock, {passive:true});
               parentWindow.addEventListener('resize', updateScannerDock, {passive:true});
             }
+            if (parentWindow.__bohScannerObserver) parentWindow.__bohScannerObserver.disconnect();
+            try {
+              parentWindow.__bohScannerObserver = new parentWindow.IntersectionObserver(
+                () => updateScannerDock(),
+                {threshold:[0,1],rootMargin:'-42px 0px 0px 0px'}
+              );
+              const anchor = root.querySelector('#scanner-dock-anchor');
+              if (anchor) parentWindow.__bohScannerObserver.observe(anchor);
+            } catch (error) {}
             const focusScanner = () => {
               try {
                 const inputs = [...root.querySelectorAll('input')];
