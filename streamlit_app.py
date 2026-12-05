@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.7 · Visual workflow guide + fixed scanner dock"
+APP_VERSION = "Web 0.15.8 · Compact scanner strip + operational home"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -308,6 +308,22 @@ def reconciliation():
       (select count(*) from current_assignments a left join catalogue_products p on p.normalized_upc=a.normalized_upc where a.active and p.normalized_upc is null) unmapped_assignments,
       (select count(*) from current_assignments a left join location_metadata l on l.location_id=a.location_id left join storage_containers c on c.container_id=a.location_id where a.active and l.location_id is null and c.container_id is null) invalid_locations,
       (select count(*) from current_container_placements cp left join storage_containers c on c.container_id=cp.container_id where c.container_id is null) invalid_container_placements""")[0])
+
+def home_spatial_locations():
+    """Return occupied fixed locations, including physical hosts of placed boxes."""
+    rows=query("""select distinct location_id from current_assignments
+      where active and location_id like 'BOH-%'
+      union select distinct parent_id location_id from current_container_placements
+      where parent_type='LOCATION' and parent_id like 'BOH-%'
+      order by location_id""")
+    return [row["location_id"] for row in rows]
+
+def recent_operational_activity(limit=5):
+    return query("""select * from (
+      select scanned_at occurred_at,location_id location,'SCAN' action,upc reference from observations
+      union all select occurred_at,location_id location,action_type action,upc reference from assignment_events
+      union all select occurred_at,destination_location location,'MOVE' action,raw_upc reference from movement_events
+      ) activity order by occurred_at desc limit %s""",(limit,))
 
 def product_search(term):
     wildcard=f"%{term.strip()}%"
@@ -937,6 +953,8 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
 .home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
+.home-section-title{{font-size:1rem;font-weight:800;color:{NAVY};margin:.9rem 0 .45rem}}.home-map-card,.home-activity-card{{background:white;border:1px solid #dce3e6;border-radius:14px;padding:.75rem;box-shadow:0 7px 18px rgba(35,56,75,.05)}}.home-map-card .floor-svg{{max-height:360px}}
+.activity-row{{display:grid;grid-template-columns:64px 1fr;gap:.6rem;padding:.62rem .2rem;border-bottom:1px solid #edf1f2}}.activity-row:last-child{{border-bottom:0}}.activity-action{{font-size:.68rem;font-weight:850;color:{GREEN};letter-spacing:.04em}}.activity-row b{{display:block;font-size:.82rem;color:{NAVY}!important}}.activity-row span{{display:block;font-size:.72rem;color:#65788b!important;margin-top:.08rem}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:.7rem!important;width:100%!important}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="stColumn"],.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="column"]{{width:100%!important;min-width:0!important;max-width:none!important;flex:unset!important}}
 .st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{display:flex!important;min-height:48px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
@@ -947,10 +965,19 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .st-key-fast_boh_map>.stElementContainer,.st-key-fast_foh_map>.stElementContainer{{margin:0!important}}
 {MAP_OVERLAY_CSS}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
-.stApp:has(.st-key-scanner_dock) .block-container{{padding-bottom:13.5rem!important}}
-.st-key-scanner_dock{{position:fixed!important;left:50%!important;right:auto!important;bottom:.8rem!important;top:auto!important;transform:translateX(-50%)!important;width:min(940px,calc(100vw - 2rem))!important;z-index:999!important;background:rgba(247,248,250,.975);border:1px solid #bfd4ca;border-top:5px solid {GREEN};border-radius:15px;padding:.65rem .8rem .55rem;margin:0!important;box-shadow:0 18px 44px rgba(35,56,75,.2);backdrop-filter:blur(14px)}}
+.st-key-scanner_dock{{position:relative;background:#f7f8fa;border:1px solid #bfd4ca;border-top:4px solid {GREEN};border-radius:14px;padding:.65rem .8rem .55rem;margin:.55rem 0 1rem;box-shadow:0 8px 22px rgba(35,56,75,.08)}}
+.st-key-scanner_dock.scanner-floating{{position:fixed!important;left:50%!important;right:auto!important;bottom:.65rem!important;top:auto!important;transform:translateX(-50%)!important;width:min(760px,calc(100vw - 2rem))!important;z-index:999!important;padding:.38rem .48rem!important;margin:0!important;background:rgba(247,248,250,.975);border-top-width:3px!important;box-shadow:0 14px 34px rgba(35,56,75,.18);backdrop-filter:blur(12px)}}
 .st-key-scanner_dock [data-testid="stForm"]{{background:white;border:1px solid #d7e2de;border-radius:11px;padding:.55rem .65rem!important}}
 .st-key-scanner_dock [data-testid="stTextInput"] input{{min-height:3rem!important;font-size:1.02rem!important;border:2px solid #a9c9bb!important;background:#fff!important;box-shadow:0 0 0 4px rgba(23,109,82,.06)!important}}
+.st-key-scanner_dock.scanner-floating .scanner-ready{{padding:.3rem .48rem!important;margin:0 0 .3rem!important;min-height:0!important}}
+.st-key-scanner_dock.scanner-floating .scanner-ready>div>span,.st-key-scanner_dock.scanner-floating .scanner-ready>span{{display:none!important}}
+.st-key-scanner_dock.scanner-floating .scanner-ready strong{{font-size:.78rem!important;line-height:1.2!important}}
+.st-key-scanner_dock.scanner-floating .scan-last{{display:none!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stForm"]{{display:grid!important;grid-template-columns:minmax(0,1fr) 145px!important;gap:.45rem!important;align-items:end!important;padding:.32rem .4rem!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stForm"]>[data-testid="stElementContainer"]{{margin:0!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stWidgetLabel"]{{display:none!important}}
+.st-key-scanner_dock.scanner-floating [data-testid="stTextInput"] input{{min-height:2.55rem!important;font-size:.9rem!important;box-shadow:none!important}}
+.st-key-scanner_dock.scanner-floating button{{min-height:2.55rem!important}}
 .scanner-ready{{display:flex;align-items:center;justify-content:space-between;gap:.7rem;background:#eef7f2;border-left:6px solid var(--scan-colour);border-radius:8px;padding:.58rem .72rem;margin:0 0 .55rem}}
 .scanner-ready strong{{display:block;color:var(--scan-colour)!important;font-size:.98rem}}.scanner-ready span{{color:#526a82!important;font-size:.74rem}}.scanner-ready code{{color:{NAVY};font-weight:800}}
 .scanner-empty{{background:#fff8e9;border-left-color:#b56608}}.scanner-empty strong{{color:#8f5007!important}}
@@ -1010,10 +1037,12 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .session-row{{margin:.1rem 0 .5rem!important}}
   .st-key-main_navigation [data-testid="stHorizontalBlock"]{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.4rem!important}}
   .st-key-main_navigation button{{min-height:43px!important;justify-content:flex-start!important;padding:.42rem .65rem!important;font-size:.83rem!important}}
-  .stApp:has(.st-key-scanner_dock) .block-container{{padding-bottom:15.5rem!important}}
-  .st-key-scanner_dock{{left:.45rem!important;right:.45rem!important;bottom:.45rem!important;transform:none!important;width:auto!important;padding:.48rem!important;border-radius:13px!important}}
   .st-key-scanner_dock [data-testid="stForm"]{{padding:.42rem!important}}
   .st-key-scanner_dock [data-testid="stTextInput"] input{{min-height:2.9rem!important;font-size:.97rem!important}}
+  .st-key-scanner_dock.scanner-floating{{left:.45rem!important;right:.45rem!important;bottom:.4rem!important;transform:none!important;width:auto!important;padding:.35rem!important;border-radius:12px!important}}
+  .st-key-scanner_dock.scanner-floating [data-testid="stForm"]{{grid-template-columns:minmax(0,1fr) 92px!important;gap:.3rem!important;padding:.28rem!important}}
+  .st-key-scanner_dock.scanner-floating [data-testid="stTextInput"] input,.st-key-scanner_dock.scanner-floating button{{min-height:2.45rem!important;font-size:.78rem!important}}
+  .st-key-scanner_dock.scanner-floating .scanner-ready strong{{font-size:.7rem!important}}
   .scanner-ready{{padding:.48rem .58rem!important}}.scanner-ready strong{{font-size:.86rem!important}}.scanner-ready span{{font-size:.69rem!important}}
   .help-grid{{grid-template-columns:1fr!important}}
   .home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.5rem!important}}
@@ -1133,6 +1162,7 @@ def scan_workspace():
     st.subheader("Scan and update locations")
     feedback=st.session_state.pop("scan_feedback",None)
     if feedback: st.success(feedback)
+    st.markdown('<div id="scanner-dock-anchor" aria-hidden="true"></div>',unsafe_allow_html=True)
     with st.container(key="scanner_dock"):
         if active:
             active_area=location_area(active) or "A"
@@ -1152,14 +1182,29 @@ def scan_workspace():
             submit=st.form_submit_button("Process scan",type="primary",use_container_width=True)
         components.html(
             """<script>
+            const parentWindow = window.parent;
+            const root = parentWindow.document;
+            const updateScannerDock = () => {
+              try {
+                const anchor = root.querySelector('#scanner-dock-anchor');
+                const dock = root.querySelector('.st-key-scanner_dock');
+                if (!anchor || !dock) return;
+                dock.classList.toggle('scanner-floating', anchor.getBoundingClientRect().top < 42);
+              } catch (error) {}
+            };
+            if (!parentWindow.__bohScannerDockInstalled) {
+              parentWindow.__bohScannerDockInstalled = true;
+              parentWindow.addEventListener('scroll', updateScannerDock, {passive:true});
+              parentWindow.addEventListener('resize', updateScannerDock, {passive:true});
+            }
             const focusScanner = () => {
               try {
-                const root = window.parent.document;
                 const inputs = [...root.querySelectorAll('input')];
                 const scanner = inputs.find((input) => (input.placeholder || '').startsWith('Scanner ready'));
                 if (scanner && root.activeElement !== scanner) scanner.focus({preventScroll:true});
               } catch (error) {}
             };
+            window.setTimeout(updateScannerDock, 80);
             window.setTimeout(focusScanner, 140);
             </script>""",
             height=0,
@@ -1397,6 +1442,25 @@ if page=="Home":
       <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4Zm0 0v8l8 4 8-4V8M12 12v8"/></svg><div><span>Placed clear boxes</span><strong>{counts.get("placed_containers",0):,}</strong></div></div>
       <div class="home-metric warning"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5"/></svg><div><span>Needs review</span><strong>{review_count:,}</strong></div></div>
     </div><div class="{health_class}"><b>Data health</b> · {health_text}</div>''',unsafe_allow_html=True)
+    occupied_map_locations=home_spatial_locations()
+    recent_rows=recent_operational_activity(5)
+    map_column,activity_column=st.columns([1.35,1])
+    with map_column:
+        st.markdown('<div class="home-section-title">Storage activity overview</div>',unsafe_allow_html=True)
+        st.markdown('<div class="home-map-card"><div class="floor-map-shell">'+boh_map_svg(occupied_map_locations,None,"Home",interactive=False)+'</div></div>',unsafe_allow_html=True)
+    with activity_column:
+        st.markdown('<div class="home-section-title">Recent operational activity</div>',unsafe_allow_html=True)
+        if recent_rows:
+            activity_html=[]
+            for row in recent_rows:
+                location=html.escape(str(row.get("location") or "No location"))
+                reference=html.escape(str(row.get("reference") or ""))
+                occurred=html.escape(str(row.get("occurred_at") or "")[:19].replace("T"," "))
+                action=html.escape(str(row.get("action") or "ACTIVITY"))
+                activity_html.append(f'<div class="activity-row"><div class="activity-action">{action}</div><div><b>{location}</b><span>{reference}{" · " if reference and occurred else ""}{occurred}</span></div></div>')
+            st.markdown('<div class="home-activity-card">'+''.join(activity_html)+'</div>',unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="home-activity-card"><span>No recent operational activity.</span></div>',unsafe_allow_html=True)
 
 elif page=="Find Product":
     products=st.session_state.get("product_results",[])
