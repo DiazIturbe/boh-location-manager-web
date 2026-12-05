@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.9 · Reliable sticky controls + compact brand rail"
+APP_VERSION = "Web 0.16.0 · Spatial coverage + contextual brand rail"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -318,12 +318,21 @@ def home_spatial_locations():
       order by location_id""",("BOH-%","BOH-%"))
     return [row["location_id"] for row in rows]
 
-def recent_operational_activity(limit=5):
-    return query("""select * from (
-      select scanned_at occurred_at,location_id location,'SCAN' action,upc reference from observations
-      union all select occurred_at,location_id location,action_type action,upc reference from assignment_events
-      union all select occurred_at,destination_location location,'MOVE' action,raw_upc reference from movement_events
-      ) activity order by occurred_at desc limit %s""",(limit,))
+def storage_coverage_profile():
+    """Current coverage by area without exposing individual activity timestamps."""
+    row=query("""select
+      (select count(*) from location_metadata where active and location_id like %s) a_capacity,
+      (select count(distinct location_id) from current_assignments where active and location_id like %s) a_occupied,
+      (select count(*) from location_metadata where active and location_id like %s) b_capacity,
+      (select count(distinct location_id) from current_assignments where active and location_id like %s) b_occupied,
+      (select count(*) from location_metadata where active and location_id like %s) c_capacity,
+      (select count(distinct location_id) from current_assignments where active and location_id like %s) c_occupied,
+      (select count(*) from location_metadata where active and location_id like %s) d_capacity,
+      (select count(distinct location_id) from current_assignments where active and location_id like %s) d_occupied,
+      (select count(*) from storage_containers where active) e_capacity,
+      (select count(*) from current_container_placements) e_occupied""",
+      ("BOH-A-%","BOH-A-%","BOH-B-%","BOH-B-%","BOH-C-%","BOH-C-%","FOH-D-%","FOH-D-%"))[0]
+    return dict(row)
 
 def product_search(term):
     wildcard=f"%{term.strip()}%"
@@ -913,6 +922,11 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
         behaviour=("Click an exact cell to choose it as the box's physical host." if selection_key else ("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination."))
         st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
 
+banner_page=st.query_params.get("page","Home")
+if banner_page=="Deployment status": banner_page="Home"
+if banner_page=="Help & Demo": banner_page="How it works"
+if banner_page not in ("Home","Find Product","Scan & Update","Locations","Reports","How it works"): banner_page="Home"
+banner_context=html.escape(banner_page)
 st.markdown('<div id="boh-banner-anchor" aria-hidden="true"></div>',unsafe_allow_html=True)
 st.markdown(f"""<style>
 :root{{color-scheme:light!important}}
@@ -926,6 +940,8 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
 .boh-header.banner-floating{{position:fixed!important;top:3.1rem!important;left:50%!important;transform:translateX(-50%)!important;width:min(1540px,calc(100vw - 3rem))!important;min-height:48px!important;height:48px!important;padding:.35rem .8rem!important;margin:0!important;border-radius:0 0 12px 12px!important;z-index:995!important;box-shadow:0 9px 24px rgba(35,56,75,.14)!important;background:rgba(255,255,255,.96)!important;backdrop-filter:blur(12px)}}
 .boh-header.banner-floating .boh-logo-tile{{width:30px!important;height:30px!important}}.boh-header.banner-floating .boh-logo{{width:23px!important;height:23px!important}}.boh-header.banner-floating .boh-identity-copy{{border-left:0!important;padding-left:.35rem!important}}.boh-header.banner-floating .boh-kicker,.boh-header.banner-floating .boh-subtitle,.boh-header.banner-floating .boh-spatial-art{{display:none!important}}.boh-header.banner-floating .boh-title{{font-size:.92rem!important;white-space:nowrap!important}}
+.boh-context-label{{display:none;align-items:center;gap:.45rem;color:{GREEN};font-size:.84rem;font-weight:800;white-space:nowrap}}.boh-context-label:before{{content:"";display:block;width:1px;height:22px;background:#cad8d2;margin:0 .25rem}}
+.boh-header.banner-floating .boh-context-label{{display:flex;animation:boh-context-in .2s ease-out both}}@keyframes boh-context-in{{from{{opacity:0;transform:translateX(8px)}}to{{opacity:1;transform:translateX(0)}}}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
 .boh-header:after{{content:"";position:absolute;inset:-12%;z-index:0;pointer-events:none;background:radial-gradient(circle at 68% 34%,rgba(57,165,124,.12),transparent 29%),radial-gradient(circle at 91% 70%,rgba(11,94,168,.07),transparent 24%),repeating-linear-gradient(135deg,rgba(23,109,82,.025) 0 1px,transparent 1px 18px);opacity:.9;transform:translate3d(0,var(--boh-scroll-offset,0px),0) scale(1.04);transition:transform .08s linear;will-change:transform}}
 .boh-brand{{display:flex;align-items:center;gap:.78rem;min-width:0;position:relative;z-index:4}}
@@ -956,8 +972,8 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
 .home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
-.home-section-title{{font-size:1rem;font-weight:800;color:{NAVY};margin:.9rem 0 .45rem}}.home-map-card,.home-activity-card{{background:white;border:1px solid #dce3e6;border-radius:14px;padding:.75rem;box-shadow:0 7px 18px rgba(35,56,75,.05)}}.home-map-card .floor-svg{{max-height:360px}}
-.activity-row{{display:grid;grid-template-columns:64px 1fr;gap:.6rem;padding:.62rem .2rem;border-bottom:1px solid #edf1f2}}.activity-row:last-child{{border-bottom:0}}.activity-action{{font-size:.68rem;font-weight:850;color:{GREEN};letter-spacing:.04em}}.activity-row b{{display:block;font-size:.82rem;color:{NAVY}!important}}.activity-row span{{display:block;font-size:.72rem;color:#65788b!important;margin-top:.08rem}}
+.home-section-title{{font-size:1rem;font-weight:800;color:{NAVY};margin:.9rem 0 .45rem}}.home-map-card,.coverage-card{{background:white;border:1px solid #dce3e6;border-radius:14px;padding:.75rem;box-shadow:0 7px 18px rgba(35,56,75,.05)}}.home-map-card .floor-svg{{max-height:360px}}
+.coverage-row{{display:grid;grid-template-columns:72px 1fr 92px;gap:.65rem;align-items:center;padding:.58rem .15rem;border-bottom:1px solid #edf1f2}}.coverage-row:last-of-type{{border-bottom:0}}.coverage-area{{font-size:.78rem;font-weight:850;color:var(--area)!important}}.coverage-track{{height:9px;background:#edf1f2;border-radius:999px;overflow:hidden}}.coverage-fill{{display:block;height:100%;width:var(--coverage);background:var(--area);border-radius:999px;min-width:3px}}.coverage-value{{font-size:.72rem;color:#526a82!important;text-align:right}}.coverage-insight{{margin-top:.7rem;padding:.65rem .75rem;background:#f3f8f6;border-left:5px solid {GREEN};border-radius:6px;font-size:.8rem;color:#526a82!important}}.coverage-insight b{{color:{GREEN}!important}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:.7rem!important;width:100%!important}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="stColumn"],.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="column"]{{width:100%!important;min-width:0!important;max-width:none!important;flex:unset!important}}
 .st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{display:flex!important;min-height:48px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
@@ -1028,6 +1044,7 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
   .boh-header.banner-floating{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;transform:none!important;width:auto!important;height:43px!important;min-height:43px!important;padding:.3rem .55rem!important;border-radius:0 0 10px 10px!important}}
+  .boh-header.banner-floating .boh-title{{display:none!important}}.boh-header.banner-floating .boh-context-label:before{{display:none!important}}.boh-header.banner-floating .boh-context-label{{font-size:.82rem!important}}
   .boh-header:after{{opacity:.42!important;inset:-8%!important;transform:none!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
   .boh-logo-tile{{width:37px!important;height:37px!important;border-radius:9px!important}}
@@ -1075,9 +1092,9 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
 }}
 @media(min-width:701px) and (max-width:1050px){{.boh-spatial-art{{width:34%;opacity:.7}}.boh-title{{font-size:1.35rem}}}}
-@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after{{animation:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
+@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after,.boh-context-label{{animation:none!important;transition:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
 </style>
-<section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
+<section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div><div class="boh-context-label">{banner_context}</div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
 components.html(
     """<script>
     (() => {
@@ -1094,11 +1111,11 @@ components.html(
           const anchor = parentDocument.querySelector('#boh-banner-anchor');
           if (!header || !anchor) return;
           const scrollTop = scrollSurface.scrollTop || parentWindow.scrollY || 0;
-          const floating = anchor.getBoundingClientRect().top < 42;
+          const floating = anchor.getBoundingClientRect().top < -82;
           header.classList.toggle('banner-floating', floating);
-          const y = floating ? 0 : Math.max(-12, Math.min(18, scrollTop * .055));
+          const y = floating ? 0 : Math.max(-12, Math.min(20, scrollTop * .12));
           header.style.setProperty('--boh-scroll-offset', `${y}px`);
-          header.style.setProperty('--boh-art-offset', `${-y * .32}px`);
+          header.style.setProperty('--boh-art-offset', `${-y * .55}px`);
         };
         const requestUpdate = () => {
           if (!scheduled) {
@@ -1466,24 +1483,26 @@ if page=="Home":
       <div class="home-metric warning"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5"/></svg><div><span>Needs review</span><strong>{review_count:,}</strong></div></div>
     </div><div class="{health_class}"><b>Data health</b> · {health_text}</div>''',unsafe_allow_html=True)
     occupied_map_locations=home_spatial_locations()
-    recent_rows=recent_operational_activity(5)
+    coverage=storage_coverage_profile()
     map_column,activity_column=st.columns([1.35,1])
     with map_column:
         st.markdown('<div class="home-section-title">Storage activity overview</div>',unsafe_allow_html=True)
         st.markdown('<div class="home-map-card"><div class="floor-map-shell">'+boh_map_svg(occupied_map_locations,None,"Home",interactive=False)+'</div></div>',unsafe_allow_html=True)
     with activity_column:
-        st.markdown('<div class="home-section-title">Recent operational activity</div>',unsafe_allow_html=True)
-        if recent_rows:
-            activity_html=[]
-            for row in recent_rows:
-                location=html.escape(str(row.get("location") or "No location"))
-                reference=html.escape(str(row.get("reference") or ""))
-                occurred=html.escape(str(row.get("occurred_at") or "")[:19].replace("T"," "))
-                action=html.escape(str(row.get("action") or "ACTIVITY"))
-                activity_html.append(f'<div class="activity-row"><div class="activity-action">{action}</div><div><b>{location}</b><span>{reference}{" · " if reference and occurred else ""}{occurred}</span></div></div>')
-            st.markdown('<div class="home-activity-card">'+''.join(activity_html)+'</div>',unsafe_allow_html=True)
-        else:
-            st.markdown('<div class="home-activity-card"><span>No recent operational activity.</span></div>',unsafe_allow_html=True)
+        st.markdown('<div class="home-section-title">Storage coverage profile</div>',unsafe_allow_html=True)
+        coverage_rows=[]
+        percentages={}
+        for area in "ABCDE":
+            occupied=int(coverage.get(f"{area.lower()}_occupied",0) or 0)
+            capacity=int(coverage.get(f"{area.lower()}_capacity",0) or 0)
+            percent=min(100,round(100*occupied/capacity)) if capacity else 0
+            percentages[area]=percent
+            qualifier="placed" if area=="E" else "active" if area=="D" else "occupied"
+            coverage_rows.append(f'<div class="coverage-row" style="--area:{AREA_COLOURS[area]};--coverage:{percent}%"><div class="coverage-area">Area {area}</div><div class="coverage-track"><span class="coverage-fill"></span></div><div class="coverage-value">{occupied:,} / {capacity:,} {qualifier}</div></div>')
+        ranked=[area for area in "ABC" if int(coverage.get(f"{area.lower()}_capacity",0) or 0)>0]
+        leading=max(ranked,key=lambda item:percentages[item]) if ranked else None
+        insight=(f"Area {leading} currently has the highest BOH location coverage at {percentages[leading]}%." if leading else "Coverage becomes available as storage locations are activated.")
+        st.markdown('<div class="coverage-card">'+''.join(coverage_rows)+f'<div class="coverage-insight"><b>Spatial insight</b> · {html.escape(insight)}</div></div>',unsafe_allow_html=True)
 
 elif page=="Find Product":
     products=st.session_state.get("product_results",[])
