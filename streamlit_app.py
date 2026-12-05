@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.15.5 · Layered interaction polish"
+APP_VERSION = "Web 0.15.6 · Scanner confidence + guided use"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -97,6 +97,7 @@ def choose_scan_foh_location(location):
     st.session_state.active_scan_location=location
     st.session_state.scan_area_context="D"
     st.session_state.scan_feedback=f"Active destination changed to {location}."
+    st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
 
 def asset_data_uri(relative_path, mime_type):
     """Return an embedded asset without allowing optional artwork to stop startup."""
@@ -888,6 +889,7 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
                         elif activate_scan:
                             st.session_state.active_scan_location=code
                             st.session_state.scan_feedback=f"Active destination changed to {code}."
+                            st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
                             st.rerun(scope="fragment")
                         else:
                             st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
@@ -905,8 +907,6 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 @keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
 @keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
 @keyframes boh-depth-drift{{0%,100%{{transform:translate3d(0,0,0) scale(1)}}50%{{transform:translate3d(-1.5%,2%,0) scale(1.035)}}}}
-@keyframes boh-liquid-one{{0%,100%{{transform:translate(-10%,-12%) rotate(0deg) scale(1)}}35%{{transform:translate(42%,-18%) rotate(90deg) scale(1.25,.82)}}70%{{transform:translate(20%,34%) rotate(210deg) scale(.88,1.22)}}}}
-@keyframes boh-liquid-two{{0%,100%{{transform:translate(32%,24%) rotate(0deg) scale(1.1,.9)}}45%{{transform:translate(-28%,-6%) rotate(-120deg) scale(.82,1.25)}}75%{{transform:translate(8%,-25%) rotate(-220deg) scale(1.2,.85)}}}}
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
 .boh-header:after{{content:"";position:absolute;inset:-45% -8% -55% 42%;z-index:0;pointer-events:none;background:radial-gradient(circle at 24% 30%,rgba(57,165,124,.14),transparent 22%),radial-gradient(circle at 70% 65%,rgba(11,94,168,.08),transparent 20%),repeating-linear-gradient(135deg,rgba(23,109,82,.035) 0 1px,transparent 1px 18px);mask-image:linear-gradient(90deg,transparent,#000 34%);animation:boh-depth-drift 14s ease-in-out infinite;will-change:transform}}
@@ -938,19 +938,22 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .home-metric svg{{width:28px;height:28px;stroke:{GREEN};fill:none;stroke-width:1.8;flex:0 0 auto}}.home-metric.warning svg{{stroke:#b56608}}
 .home-metric span{{display:block;color:#526a82;font-size:.78rem}}.home-metric strong{{display:block;color:{NAVY};font-size:1.45rem;line-height:1.05;margin-top:.12rem}}
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
-.st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:.7rem!important;width:100%!important}}
+.st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:.7rem!important;width:100%!important}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="stColumn"],.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="column"]{{width:100%!important;min-width:0!important;max-width:none!important;flex:unset!important}}
 .st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{display:flex!important;min-height:48px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
 .st-key-main_navigation button{{display:flex!important;justify-content:center!important;align-items:center!important;gap:.38rem!important}}
-.st-key-main_navigation [data-testid="stBaseButton-primary"]{{position:relative!important;isolation:isolate!important;overflow:hidden!important;background:linear-gradient(135deg,#176d52,#0f5b44)!important;border-color:#176d52!important;box-shadow:0 9px 21px rgba(23,109,82,.2),inset 0 1px 0 rgba(255,255,255,.2)!important}}
-.st-key-main_navigation [data-testid="stBaseButton-primary"]:before,.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{content:"";position:absolute;z-index:-1;pointer-events:none;width:75%;height:175%;border-radius:44% 56% 62% 38%/52% 39% 61% 48%;filter:blur(1px);opacity:.62;will-change:transform}}
-.st-key-main_navigation [data-testid="stBaseButton-primary"]:before{{left:-32%;top:-62%;background:radial-gradient(circle at 35% 35%,#58cfa1 0 18%,#2b9b73 42%,transparent 70%);animation:boh-liquid-one 8s ease-in-out infinite}}
-.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{right:-30%;bottom:-72%;background:radial-gradient(circle at 50% 50%,#2f82a8 0 16%,#176d52 48%,transparent 72%);animation:boh-liquid-two 9.5s ease-in-out infinite}}
+.st-key-main_navigation [data-testid="stBaseButton-primary"]{{position:relative!important;overflow:hidden!important;background:linear-gradient(135deg,#176d52,#145f48)!important;border-color:#176d52!important;box-shadow:0 7px 17px rgba(23,109,82,.17),inset 0 1px 0 rgba(255,255,255,.18)!important}}
 .st-key-main_navigation [data-testid="stBaseButton-primary"] p,.st-key-main_navigation [data-testid="stBaseButton-primary"] span,.st-key-main_navigation [data-testid="stBaseButton-primary"] svg{{position:relative;z-index:2;color:white!important;fill:currentColor!important}}
 .st-key-fast_boh_map,.st-key-fast_foh_map{{position:relative!important;width:100%!important}}
 .st-key-fast_boh_map>.stElementContainer,.st-key-fast_foh_map>.stElementContainer{{margin:0!important}}
 {MAP_OVERLAY_CSS}
 .scan-active{{background:white;border:1px solid #dce3e6;border-left:7px solid {GREEN};padding:.75rem 1rem;border-radius:0 10px 10px 0;margin:.35rem 0 .75rem}}.scan-active h3{{margin:.15rem 0;color:{NAVY}}}.scan-active small{{color:#526a82;font-weight:750;letter-spacing:.06em}}
+.st-key-scanner_dock{{position:sticky;top:2.8rem;z-index:80;background:rgba(247,248,250,.96);border:1px solid #d7e2de;border-radius:14px;padding:.72rem .8rem .55rem;margin:.55rem 0 1rem;box-shadow:0 12px 28px rgba(35,56,75,.12);backdrop-filter:blur(10px)}}
+.scanner-ready{{display:flex;align-items:center;justify-content:space-between;gap:.7rem;background:#eef7f2;border-left:6px solid var(--scan-colour);border-radius:8px;padding:.58rem .72rem;margin:0 0 .55rem}}
+.scanner-ready strong{{display:block;color:var(--scan-colour)!important;font-size:.98rem}}.scanner-ready span{{color:#526a82!important;font-size:.74rem}}.scanner-ready code{{color:{NAVY};font-weight:800}}
+.scanner-empty{{background:#fff8e9;border-left-color:#b56608}}.scanner-empty strong{{color:#8f5007!important}}
+.scan-last{{font-size:.78rem;color:#526a82;margin:.1rem 0 .35rem}}.scan-last b{{color:{NAVY}}}
+.help-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;margin:.7rem 0 1rem}}.help-card{{background:white;border:1px solid #dce3e6;border-radius:12px;padding:.85rem;min-height:145px;box-shadow:0 5px 14px rgba(35,56,75,.05)}}.help-card b{{display:block;color:{GREEN}!important;margin-bottom:.35rem}}.help-card p{{font-size:.86rem;line-height:1.45;margin:0;color:#526a82!important}}.help-step{{display:inline-grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#eef7f2;color:{GREEN}!important;font-weight:850;margin-bottom:.45rem}}
 h1,h2,h3,h4,h5,h6,p,span,li,[data-testid="stCaptionContainer"]{{color:{NAVY}}}
 [data-testid="stWidgetLabel"] p,[data-testid="stRadio"] label p,[data-testid="stSelectbox"] label p,[data-testid="stTextInput"] label p{{color:#526a82!important;font-weight:650!important}}
 [data-testid="stRadio"] div[role="radiogroup"] label{{background:white!important;border:1px solid #dce3e6!important;border-radius:9px!important;padding:.42rem .65rem!important;margin:.08rem!important}}
@@ -1002,7 +1005,9 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .session-row{{margin:.1rem 0 .5rem!important}}
   .st-key-main_navigation [data-testid="stHorizontalBlock"]{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.4rem!important}}
   .st-key-main_navigation button{{min-height:43px!important;justify-content:flex-start!important;padding:.42rem .65rem!important;font-size:.83rem!important}}
-  .st-key-main_navigation [data-testid="stBaseButton-primary"]:before,.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{animation:none!important;opacity:.32!important}}
+  .st-key-scanner_dock{{top:auto!important;bottom:.35rem!important;padding:.58rem!important;border-radius:12px!important;margin-bottom:.6rem!important}}
+  .scanner-ready{{padding:.48rem .58rem!important}}.scanner-ready strong{{font-size:.86rem!important}}.scanner-ready span{{font-size:.69rem!important}}
+  .help-grid{{grid-template-columns:1fr!important}}
   .home-metrics{{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:.5rem!important}}
   .home-metric{{min-height:72px!important;padding:.6rem!important}}
   .home-metric svg{{width:24px!important;height:24px!important}}
@@ -1029,7 +1034,7 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .st-key-product_search_empty{{margin:.7rem 0 1.2rem!important;max-width:none!important}}
 }}
 @media(min-width:701px) and (max-width:1050px){{.boh-spatial-art{{width:34%;opacity:.7}}.boh-title{{font-size:1.35rem}}}}
-@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after,.st-key-main_navigation [data-testid="stBaseButton-primary"]:before,.st-key-main_navigation [data-testid="stBaseButton-primary"]:after{{animation:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
+@media(prefers-reduced-motion:reduce){{.rack-front,.spatial-pin,.pin-pulse,.boh-scan-beam,.boh-header:after{{animation:none!important}}.boh-scan-beam{{display:none!important}}button,[data-testid="stBaseButton-secondary"]{{transition:none!important}}}}
 </style>
 <section class="boh-header"><div class="boh-brand"><div class="boh-logo-tile">{LOGO_HTML}</div><div class="boh-identity-copy"><div class="boh-kicker"><i></i>Spatial Inventory Control</div><div class="boh-title">MERCHANDISE LOCATION MANAGER</div><div class="boh-subtitle">Know what is stored—and exactly where.</div></div></div>{HEADER_ART_HTML}</section>""",unsafe_allow_html=True)
 
@@ -1079,6 +1084,7 @@ def scan_workspace():
     requested_location=normalize_location(st.query_params.get("location",""))
     if requested_location and requested_location!=st.session_state.get("last_requested_scan_location") and valid_location(requested_location):
         st.session_state.active_scan_location=requested_location
+        st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
         st.session_state.last_requested_scan_location=requested_location
         requested_location_fixture=fixture_id(requested_location)
         if requested_location_fixture: st.session_state.scan_fixture_detail=requested_location_fixture
@@ -1090,23 +1096,42 @@ def scan_workspace():
     st.subheader("Scan and update locations")
     feedback=st.session_state.pop("scan_feedback",None)
     if feedback: st.success(feedback)
-    if active:
-        active_area=location_area(active) or "A"
-        colour=AREA_COLOURS.get(active_area,GREEN)
-        placement=container_placement(active) if active_area=="E" else {}
-        host=placement.get("physical_host")
-        host_area=location_area(host) if host else None
-        host_line=(f'<div class="area-e-host" style="--host:{AREA_COLOURS.get(host_area,"#9aa7ae")}"><b>Physical host{f" · Area {host_area}" if host_area else ""}</b> · <code>{html.escape(host or "Unplaced")}</code></div>' if active_area=="E" else "")
-        st.markdown(f'<div class="scan-active" style="border-left-color:{colour}"><small>ACTIVE SCANNING LOCATION · AREA {active_area}</small><h3 style="color:{colour}">{html.escape(active)}</h3><b>{"Clear box ready for merchandise" if active_area=="E" else "Ready to scan merchandise"}</b>{host_line}</div>',unsafe_allow_html=True)
-    else: st.warning("Select or scan an exact storage location before scanning merchandise.")
-
-    with st.form("scanner_form",clear_on_submit=True):
-        scanned=st.text_input("Scan merchandise or location",placeholder="Scan LOC: label or merchandise UPC…",key="scanner_value")
-        submit=st.form_submit_button("Process scan",type="primary")
+    with st.container(key="scanner_dock"):
+        if active:
+            active_area=location_area(active) or "A"
+            colour=AREA_COLOURS.get(active_area,GREEN)
+            placement=container_placement(active) if active_area=="E" else {}
+            host=placement.get("physical_host")
+            host_area=location_area(host) if host else None
+            host_text=(f" · Stored at {host or 'unplaced'}" if active_area=="E" else "")
+            st.markdown(f'<div class="scanner-ready" style="--scan-colour:{colour}"><div><span>READY FOR SCANS · AREA {active_area}</span><strong><code>{html.escape(active)}</code>{html.escape(host_text)}</strong></div><span>Every merchandise scan below is saved here</span></div>',unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="scanner-ready scanner-empty" style="--scan-colour:#b56608"><div><span>SCANNER PAUSED</span><strong>Select or scan an exact location first</strong></div><span>No merchandise can be saved yet</span></div>',unsafe_allow_html=True)
+        last_scan=st.session_state.get("last_scan_summary")
+        if last_scan:
+            st.markdown(f'<div class="scan-last"><b>Last scan:</b> {html.escape(last_scan)}</div>',unsafe_allow_html=True)
+        with st.form("scanner_form",clear_on_submit=True):
+            scanned=st.text_input("Scan merchandise or location",placeholder="Scanner ready — scan a location label or merchandise UPC…",key="scanner_value",autocomplete="off")
+            submit=st.form_submit_button("Process scan",type="primary",use_container_width=True)
+        components.html(
+            """<script>
+            const focusScanner = () => {
+              try {
+                const root = window.parent.document;
+                const inputs = [...root.querySelectorAll('input')];
+                const scanner = inputs.find((input) => (input.placeholder || '').startsWith('Scanner ready'));
+                if (scanner && root.activeElement !== scanner) scanner.focus({preventScroll:true});
+              } catch (error) {}
+            };
+            window.setTimeout(focusScanner, 140);
+            </script>""",
+            height=0,
+        )
     if submit and scanned.strip():
         candidate=normalize_location(scanned)
         if valid_location(candidate):
             st.session_state.active_scan_location=candidate
+            st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
             st.session_state.scan_area_context=("E" if candidate.startswith("E-B") else "D" if candidate.startswith("FOH-D-") else "BOH")
             candidate_fixture=fixture_id(candidate)
             if candidate_fixture:
@@ -1117,13 +1142,15 @@ def scan_workspace():
                     st.session_state[f"side_{candidate_fixture}"]=candidate_side
             st.session_state.scan_feedback=f"Active destination changed to {candidate}."
             st.rerun(scope="fragment")
-        elif not active: st.error("Scan or select a valid location first. No merchandise was saved.")
+        elif not st.session_state.get("active_scan_location"): st.error("Scan or select a valid location first. No merchandise was saved.")
         else:
+            confirmed_destination=st.session_state.get("active_scan_location")
             try:
-                duplicate,code,product=record_scan(active,scanned,st.session_state.scan_session)
+                duplicate,code,product=record_scan(confirmed_destination,scanned,st.session_state.scan_session)
                 description=(product or {}).get("description") or "UNMAPPED UPC"
+                st.session_state.last_scan_summary=f"{description} · {code} → {confirmed_destination}"
                 if duplicate: st.warning(f"Duplicate scan recorded: {description} · {code}. The current assignment remains one distinct product.")
-                else: st.success(f"Saved: {description} · {code} → {active}")
+                else: st.success(f"Saved: {description} · {code} → {confirmed_destination}")
             except ValueError as exc: st.error(str(exc))
             except Exception as exc: st.error(f"The scan was not saved: {exc}")
 
@@ -1226,6 +1253,7 @@ def scan_workspace():
             selected_box=st.selectbox("Area E clear-box destination",box_ids,index=box_ids.index(active) if active in box_ids else 0)
             if st.button("Activate selected clear box",use_container_width=True):
                 st.session_state.active_scan_location=selected_box
+                st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
                 st.session_state.scan_area_context="E"
                 st.session_state.pop("box_host_destination",None)
                 st.session_state.scan_feedback=f"Active destination changed to {selected_box}."
@@ -1296,7 +1324,7 @@ session_icon=(
 session_text="Scanning unlocked" if is_authorized else "Scanning locked"
 session_class="session-pill unlocked" if is_authorized else "session-pill"
 st.markdown(f'<div class="session-row"><span class="{session_class}">{session_icon}{session_text}</span></div>',unsafe_allow_html=True)
-pages=["Home","Find Product","Scan & Update","Locations","Reports"]
+pages=["Home","Find Product","Scan & Update","Locations","Reports","Help & Demo"]
 requested=st.query_params.get("page","Home")
 if requested=="Deployment status": requested="Home"
 if requested not in pages: requested="Home"
@@ -1307,6 +1335,7 @@ navigation=(
   ("Scan & Update",":material/barcode_scanner:"),
   ("Locations",":material/location_on:"),
   ("Reports",":material/description:"),
+  ("Help & Demo",":material/help:"),
 )
 with st.container(key="main_navigation"):
     nav_columns=st.columns(len(navigation))
@@ -1483,3 +1512,27 @@ elif page=="Reports":
             )
         else:
             st.caption("There is no source data to display for the current selection.")
+
+elif page=="Help & Demo":
+    st.subheader("Help & Demo")
+    st.caption("A concise guide to locating, scanning, moving and reporting merchandise. This page does not change any records.")
+    st.markdown('''<div class="help-grid">
+      <div class="help-card"><span class="help-step">1</span><b>Choose the exact destination</b><p>Open Scan & Update, choose the area and fixture, then select the exact side, column and level. Confirm the green “Ready for scans” destination before scanning merchandise.</p></div>
+      <div class="help-card"><span class="help-step">2</span><b>Scan merchandise</b><p>Keep the scanner field active and scan each UPC. The last successful scan remains visible so you can confirm both the product and destination.</p></div>
+      <div class="help-card"><span class="help-step">3</span><b>Verify the result</b><p>Review the destination contents below the map, or use Find Product to confirm every known storage position for a style-colour or UPC.</p></div>
+    </div>''',unsafe_allow_html=True)
+    guide=st.radio("Guide",["Scan & update","Find merchandise","Boxes & FOH","Reports"],horizontal=True,label_visibility="collapsed",key="help_guide")
+    if guide=="Scan & update":
+        st.markdown("### Scan safely")
+        st.info("A fixture, side or map highlight is only a browsing choice. Merchandise is saved only after an exact destination is shown in the green scanner panel.")
+        st.markdown("1. Unlock the staff session.\n2. Select or scan an exact storage location.\n3. Read the destination shown above the scanner field.\n4. Scan the merchandise UPC.\n5. Confirm the last-scan message before moving to another compartment.")
+    elif guide=="Find merchandise":
+        st.markdown("### Locate a product")
+        st.write("Search by UPC, style-colour, description, department, collection or colour. Results show every known picking location, the BOH/FOH map and compact fixture front views.")
+    elif guide=="Boxes & FOH":
+        st.markdown("### Use Areas D and E")
+        st.write("Area D positions represent front-of-house storage points. Area E boxes retain their own identity and can be placed inside an exact BOH compartment without moving the merchandise assignments out of the box.")
+    else:
+        st.markdown("### Produce staff-ready reports")
+        st.write("Choose a report and print range, preview it on screen, then download the printable HTML. Collection planning is read-only and helps identify concentration and fragmentation before any movement is made.")
+        st.markdown('''<div class="scan-active" style="border-left-color:#176d52"><small>EXAMPLE REPORT WORKFLOW</small><h3>Location & Contents Sheets</h3><b>Select scope → preview maps and sheets → download printable HTML</b></div>''',unsafe_allow_html=True)
