@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.16.2 · Smooth parallax-to-context transition"
+APP_VERSION = "Web 0.16.4 · Parallax contextual banner"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -98,6 +98,25 @@ def choose_scan_foh_location(location):
     st.session_state.scan_area_context="D"
     st.session_state.scan_feedback=f"Active destination changed to {location}."
     st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
+
+def activate_scan_destination(location):
+    """Activate an exact destination before Streamlit redraws the scan fragment."""
+    st.session_state.active_scan_location=location
+    st.session_state.scan_area_context=("E" if location.startswith("E-B") else "D" if location.startswith("FOH-D-") else "BOH")
+    st.session_state.scan_feedback=f"Active destination changed to {location}."
+    st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
+    parts=location_parts(location)
+    fid=fixture_id(location)
+    if fid:
+        st.session_state.scan_fixture_detail=fid
+        st.session_state.scan_fixture_picker=fid
+        if parts and parts.get("side"):
+            st.session_state.scan_fixture_side=parts["side"]
+            st.session_state[f"side_{fid}"]=parts["side"]
+
+def choose_grid_destination(state_key,location):
+    """Store a grid choice before its fragment redraws."""
+    st.session_state[state_key]=location
 
 def asset_data_uri(relative_path, mime_type):
     """Return an embedded asset without allowing optional artwork to stop startup."""
@@ -907,17 +926,13 @@ def render_compartment_grid(fid, selected_location=None, page="Locations",activa
                 code=f"BOH-{area}-{fixture}-S{side}-C{column}-L{level:02d}"
                 if code in by_code:
                     label="ACTIVE" if code==selected_location else "Select"
-                    if cell.button(label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary"):
-                        if selection_key:
-                            st.session_state[selection_key]=code
-                            st.rerun(scope="fragment")
-                        elif activate_scan:
-                            st.session_state.active_scan_location=code
-                            st.session_state.scan_feedback=f"Active destination changed to {code}."
-                            st.session_state.scan_destination_revision=st.session_state.get("scan_destination_revision",0)+1
-                            st.rerun(scope="fragment")
-                        else:
-                            st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
+                    button_args=dict(label=label,key=f"grid_{code}",use_container_width=True,type="primary" if code==selected_location else "secondary")
+                    if selection_key:
+                        cell.button(**button_args,on_click=choose_grid_destination,args=(selection_key,code))
+                    elif activate_scan:
+                        cell.button(**button_args,on_click=activate_scan_destination,args=(code,))
+                    elif cell.button(**button_args):
+                        st.query_params["page"]=page; st.query_params["area"]=area; st.query_params["location"]=code; st.query_params["fixture"]=fid; st.rerun()
                 else: cell.write("—")
         behaviour=("Click an exact cell to choose it as the box's physical host." if selection_key else ("Click an exact cell to activate it immediately as the scanning destination." if page=="Scan & Update" else "Exact cells open the location for inspection without changing the scan destination."))
         st.markdown(f'<div class="map-note" style="border-left-color:{colour}">Selected face: Side {side}. {behaviour}</div>',unsafe_allow_html=True)
@@ -936,11 +951,13 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 [data-testid="stToolbar"] svg,header svg{{fill:{NAVY}!important;color:{NAVY}!important}}
 #boh-banner-anchor,#scanner-dock-anchor{{height:1px;width:1px;pointer-events:none}}
 @keyframes boh-float{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-4px)}}}}
+@keyframes boh-pin-one{{0%,100%{{transform:translate(0,0) rotate(0)}}38%{{transform:translate(-3px,-6px) rotate(-1deg)}}72%{{transform:translate(2px,-2px) rotate(.7deg)}}}}
+@keyframes boh-pin-two{{0%,100%{{transform:translate(0,-1px) rotate(0)}}34%{{transform:translate(3px,3px) rotate(1deg)}}70%{{transform:translate(-2px,-5px) rotate(-.7deg)}}}}
 @keyframes boh-radar{{0%{{opacity:.55;transform:scale(.35)}}75%,100%{{opacity:0;transform:scale(2.25)}}}}
-@keyframes boh-sweep{{0%{{transform:translateX(-125%) skewX(-18deg)}}100%{{transform:translateX(420%) skewX(-18deg)}}}}
+@keyframes boh-sweep{{0%,18%{{transform:translateX(-125%) skewX(-18deg);opacity:0}}32%{{opacity:1}}82%{{opacity:.85}}100%{{transform:translateX(420%) skewX(-18deg);opacity:0}}}}
 .boh-header{{position:relative;isolation:isolate;min-height:104px;padding:.85rem 1.25rem;background:linear-gradient(115deg,#fff 0%,#fff 58%,#f1faf6 100%);border-radius:15px;border:1px solid #dce6e1;margin-bottom:.65rem;display:flex;align-items:center;justify-content:space-between;overflow:hidden;box-shadow:0 8px 24px rgba(35,56,75,.045)}}
 .boh-context-label{{display:none;align-items:center;gap:.45rem;color:{GREEN};font-size:.84rem;font-weight:800;white-space:nowrap}}.boh-context-label:before{{content:"";display:block;width:1px;height:22px;background:#cad8d2;margin:0 .25rem}}
-.boh-compact-rail{{position:fixed;top:3.1rem;left:50%;width:min(1540px,calc(100vw - 3rem));height:48px;z-index:995;display:flex;align-items:center;padding:.35rem .8rem;background:rgba(255,255,255,.96);border:1px solid #dce6e1;border-top:0;border-left:5px solid {GREEN};border-radius:0 0 12px 12px;box-shadow:0 9px 24px rgba(35,56,75,.14);backdrop-filter:blur(12px);opacity:0;pointer-events:none;transform:translate(-50%,-125%);transition:transform .28s cubic-bezier(.2,.75,.25,1),opacity .2s ease;will-change:transform,opacity}}
+.boh-compact-rail{{position:fixed;top:3.1rem;left:50%;width:min(1540px,calc(100vw - 3rem));height:42px;z-index:995;display:flex;align-items:center;padding:.25rem .75rem;background:rgba(255,255,255,.965);border:1px solid #dce6e1;border-top:0;border-left:5px solid {GREEN};border-radius:0 0 11px 11px;box-shadow:0 9px 24px rgba(35,56,75,.14);backdrop-filter:blur(12px);opacity:0;pointer-events:none;transform:translate(-50%,-135%);transition:transform .38s cubic-bezier(.2,.78,.22,1),opacity .26s ease;will-change:transform,opacity}}
 .boh-compact-rail.visible{{opacity:1;pointer-events:auto;transform:translate(-50%,0)}}.compact-brand{{display:flex;align-items:center;gap:.55rem;min-width:0}}.compact-logo{{width:27px;height:27px;display:grid;place-items:center}}.compact-logo .boh-logo{{width:23px;height:23px}}.compact-title{{font-size:.88rem;font-weight:820;color:{NAVY};white-space:nowrap}}.compact-divider{{width:1px;height:22px;background:#cad8d2;margin:0 .18rem}}.compact-section{{font-size:.84rem;font-weight:800;color:{GREEN};white-space:nowrap}}
 .boh-header:before{{content:"";position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(180deg,#176d52,#49a47f);z-index:3}}
 .boh-header:after{{content:"";position:absolute;inset:-12%;z-index:0;pointer-events:none;background:radial-gradient(circle at 68% 34%,rgba(57,165,124,.12),transparent 29%),radial-gradient(circle at 91% 70%,rgba(11,94,168,.07),transparent 24%),repeating-linear-gradient(135deg,rgba(23,109,82,.025) 0 1px,transparent 1px 18px);opacity:.9;transform:translate3d(0,var(--boh-scroll-offset,0px),0) scale(1.04);transition:transform .08s linear;will-change:transform}}
@@ -959,9 +976,10 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .rack-back{{opacity:.78}}.rack-front{{animation:boh-float 6s ease-in-out infinite}}
 .rack .active-box{{fill:#39a57c;stroke:#176d52}}.rack .active-box-dark{{fill:#176d52;stroke:#0f513d}}
 .rack .neutral-box{{fill:#dce8e3;stroke:#78968b}}.rack .neutral-box-side{{fill:#b9cec6;stroke:#78968b}}
-.spatial-pin{{fill:#176d52;stroke:white;stroke-width:1.6;transform-box:fill-box;transform-origin:center;animation:boh-float 4.8s ease-in-out infinite}}.pin-two{{animation-delay:-2.1s}}
+.rack-back{{translate:0 var(--boh-rack-back-offset,0px);transition:translate .08s linear}}.rack-front{{translate:0 var(--boh-rack-front-offset,0px);animation-duration:7.5s;animation-timing-function:cubic-bezier(.45,0,.2,1)}}
+.spatial-pin{{fill:#176d52;stroke:white;stroke-width:1.6;transform-box:fill-box;transform-origin:center;translate:0 var(--boh-pin-offset,0px);transition:translate .08s linear}}.pin-one{{animation:boh-pin-one 5.8s cubic-bezier(.45,0,.2,1) infinite}}.pin-two{{animation:boh-pin-two 6.7s cubic-bezier(.45,0,.2,1) -2.4s infinite}}
 .spatial-pin circle:not(.pin-pulse){{fill:white;stroke:none}}.spatial-pin .pin-pulse{{fill:none;stroke:#39a57c;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:boh-radar 2.5s ease-out infinite}}.spatial-pin .pin-delay{{animation-delay:1.2s}}
-.boh-scan-beam{{position:absolute;z-index:3;top:0;bottom:0;left:0;width:18%;background:linear-gradient(90deg,transparent,rgba(60,184,139,.12),transparent);animation:boh-sweep 7s linear infinite;pointer-events:none}}
+.boh-scan-beam{{position:absolute;z-index:3;top:0;bottom:0;left:0;width:18%;background:linear-gradient(90deg,transparent,rgba(60,184,139,.12),transparent);animation:boh-sweep 8s ease-in-out infinite;pointer-events:none;opacity:0;mask-image:linear-gradient(90deg,transparent 0 48%,#000 64% 91%,transparent 100%);animation-delay:1.2s}}
 .read-only{{background:#eef7f2;color:{NAVY}!important;border-left:5px solid {GREEN};padding:.7rem 1rem;border-radius:8px;margin:.5rem 0 1rem}}
 .session-row{{display:flex;justify-content:flex-end;margin:.15rem 0 .45rem}}
 .session-pill{{display:inline-flex;align-items:center;gap:.38rem;background:white;border:1px solid #dce3e6;border-radius:999px;padding:.3rem .65rem;color:#526a82;font-size:.78rem;font-weight:750}}
@@ -1043,7 +1061,7 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
-  .boh-compact-rail{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;width:auto!important;height:43px!important;padding:.3rem .55rem!important;border-radius:0 0 10px 10px!important;transform:translateY(-125%)!important}}
+  .boh-compact-rail{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;width:auto!important;height:42px!important;padding:.25rem .55rem!important;border-radius:0 0 10px 10px!important;transform:translateY(-135%)!important}}
   .boh-compact-rail.visible{{transform:translateY(0)!important}}.compact-title,.compact-divider{{display:none!important}}.compact-section{{font-size:.82rem!important}}
   .boh-header:after{{opacity:.42!important;inset:-8%!important;transform:none!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
@@ -1117,6 +1135,10 @@ components.html(
           const y = floating ? 0 : Math.max(-12, Math.min(20, scrollTop * .12));
           header.style.setProperty('--boh-scroll-offset', `${y}px`);
           header.style.setProperty('--boh-art-offset', `${-y * .55}px`);
+          const transition = floating ? 1 : Math.max(0, Math.min(1, scrollTop / 120));
+          header.style.setProperty('--boh-rack-back-offset', `${-transition * 5}px`);
+          header.style.setProperty('--boh-rack-front-offset', `${-transition * 9}px`);
+          header.style.setProperty('--boh-pin-offset', `${-transition * 15}px`);
         };
         const requestUpdate = () => {
           if (!scheduled) {
