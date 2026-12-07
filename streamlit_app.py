@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.16.7 · Product and creator identity"
+APP_VERSION = "Web 0.16.8 · Mobile compact-header clearance"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -1070,7 +1070,7 @@ button:active,[data-testid="stBaseButton-secondary"]:active{{transform:translate
   .block-container{{padding:3.25rem .75rem 5rem!important;max-width:100%!important}}
   [data-testid="stHeader"]{{height:2.6rem!important}}
   .boh-header{{min-height:86px!important;padding:.68rem .75rem .68rem .9rem!important;border-radius:11px!important;margin-bottom:.55rem!important;background:linear-gradient(135deg,#fff 68%,#eef7f2)!important;overflow:hidden!important}}
-  .boh-compact-rail{{top:2.6rem!important;left:.45rem!important;right:.45rem!important;width:auto!important;height:42px!important;padding:.25rem .55rem!important;border-radius:0 0 10px 10px!important;transform:translateY(-135%)!important}}
+  .boh-compact-rail{{top:3.75rem!important;left:.45rem!important;right:.45rem!important;width:auto!important;height:42px!important;padding:.25rem .55rem!important;border-radius:0 0 10px 10px!important;transform:translateY(-135%)!important}}
   .boh-compact-rail.visible{{transform:translateY(0)!important}}.compact-title,.compact-divider{{display:none!important}}.compact-section{{font-size:.82rem!important}}
   .boh-header:after{{opacity:.42!important;inset:-8%!important;transform:none!important}}
   .boh-brand{{width:100%!important;align-items:center!important}}
