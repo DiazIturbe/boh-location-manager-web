@@ -23,7 +23,7 @@ import extra_streamlit_components as stx
 
 st.set_page_config(page_title="Merchandise Location Manager",page_icon="📦",layout="wide")
 
-APP_VERSION = "Web 0.16.4 · Parallax contextual banner"
+APP_VERSION = "Web 0.16.6 · Spatial product overview"
 NAVY, GREEN = "#23384b", "#176d52"
 BASE_DIR = Path(__file__).resolve().parent
 MAP_CONFIG = json.loads((BASE_DIR / "boh_map.json").read_text(encoding="utf-8"))
@@ -315,6 +315,8 @@ def status():
     try:
         row=query("""select (select count(*) from observations) observations,
           (select count(*) from current_assignments where active) current_assignments,
+          (select count(distinct normalized_upc) from current_assignments where active) distinct_products_located,
+          (select count(*) from (select normalized_upc from current_assignments where active group by normalized_upc having count(distinct location_id)>1) multi) multi_location_products,
           (select count(distinct location_id) from current_assignments where active) occupied_locations,
           (select count(*) from storage_containers where active) storage_containers,
           (select count(*) from current_container_placements) placed_containers,
@@ -992,6 +994,8 @@ html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{back
 .data-health{{margin-top:.55rem;padding:.6rem .75rem;background:white;border-top:1px solid #dce3e6;color:#526a82;font-size:.86rem}}.data-health b{{color:{NAVY}}}.data-health.review{{border-left:4px solid #b56608;background:#fffaf0}}
 .home-section-title{{font-size:1rem;font-weight:800;color:{NAVY};margin:.9rem 0 .45rem}}.home-map-card,.coverage-card{{background:white;border:1px solid #dce3e6;border-radius:14px;padding:.75rem;box-shadow:0 7px 18px rgba(35,56,75,.05)}}.home-map-card .floor-svg{{max-height:360px}}
 .coverage-row{{display:grid;grid-template-columns:72px 1fr 92px;gap:.65rem;align-items:center;padding:.58rem .15rem;border-bottom:1px solid #edf1f2}}.coverage-row:last-of-type{{border-bottom:0}}.coverage-area{{font-size:.78rem;font-weight:850;color:var(--area)!important}}.coverage-track{{height:9px;background:#edf1f2;border-radius:999px;overflow:hidden}}.coverage-fill{{display:block;height:100%;width:var(--coverage);background:var(--area);border-radius:999px;min-width:3px}}.coverage-value{{font-size:.72rem;color:#526a82!important;text-align:right}}.coverage-insight{{margin-top:.7rem;padding:.65rem .75rem;background:#f3f8f6;border-left:5px solid {GREEN};border-radius:6px;font-size:.8rem;color:#526a82!important}}.coverage-insight b{{color:{GREEN}!important}}
+.home-overview-intro{{display:flex;justify-content:space-between;align-items:end;gap:1rem;margin:.9rem 0 .2rem}}.home-overview-intro small{{display:block;color:{GREEN}!important;font-size:.65rem;font-weight:850;letter-spacing:.11em;margin-bottom:.25rem}}.home-overview-intro h2{{font-size:1.35rem;margin:0}}.home-overview-intro p{{color:#526a82!important;font-size:.84rem;line-height:1.45;margin:.25rem 0 0;max-width:800px}}
+.home-capabilities{{background:white;border:1px solid #dce3e6;border-radius:14px;padding:.75rem;box-shadow:0 7px 18px rgba(35,56,75,.05)}}.home-capability{{display:grid;grid-template-columns:30px 1fr;gap:.65rem;padding:.68rem .25rem;border-bottom:1px solid #edf1f2;align-items:start}}.home-capability:last-of-type{{border-bottom:0}}.home-capability svg{{width:23px;height:23px;stroke:{GREEN};fill:none;stroke-width:1.8}}.home-capability b{{display:block;color:{NAVY}!important;font-size:.85rem;margin-bottom:.15rem}}.home-capability p{{margin:0;color:#526a82!important;font-size:.76rem;line-height:1.4}}.home-promise{{margin-top:.7rem;padding:.7rem .75rem;background:#eef7f2;border-left:5px solid {GREEN};border-radius:7px}}.home-promise small{{display:block;color:{GREEN}!important;font-size:.64rem;font-weight:850;letter-spacing:.09em;margin-bottom:.2rem}}.home-promise p{{margin:0;color:{NAVY}!important;font-size:.8rem;line-height:1.4}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]{{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:.7rem!important;width:100%!important}}
 .st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="stColumn"],.st-key-main_navigation [data-testid="stHorizontalBlock"]>[data-testid="column"]{{width:100%!important;min-width:0!important;max-width:none!important;flex:unset!important}}
 .st-key-main_navigation [data-testid="stButton"],.st-key-main_navigation [data-testid="stButton"]>div,.st-key-main_navigation button{{display:flex!important;min-height:48px!important;width:100%!important;max-width:none!important;white-space:nowrap!important}}
@@ -1121,7 +1125,7 @@ components.html(
       try {
         const parentWindow = window.parent;
         const parentDocument = parentWindow.document;
-        const scrollSurface = parentDocument.querySelector('[data-testid="stAppViewContainer"]') || parentWindow;
+        const scrollSurface = parentDocument.querySelector('[data-testid="stMain"]') || parentDocument.querySelector('[data-testid="stAppViewContainer"]') || parentWindow;
         let scheduled = false;
         const update = () => {
           scheduled = false;
@@ -1146,8 +1150,8 @@ components.html(
             parentWindow.requestAnimationFrame(update);
           }
         };
-        if (!parentWindow.__bohChromeV4Installed) {
-          parentWindow.__bohChromeV4Installed = true;
+        if (!parentWindow.__bohChromeV5Installed) {
+          parentWindow.__bohChromeV5Installed = true;
           scrollSurface.addEventListener('scroll', requestUpdate, {passive:true});
           parentWindow.addEventListener('scroll', requestUpdate, {passive:true});
           parentWindow.addEventListener('resize', requestUpdate, {passive:true});
@@ -1509,35 +1513,26 @@ with st.container(key="main_navigation"):
 if page=="Home":
     checks=reconciliation()
     review_count=sum(int(checks.get(key,0) or 0) for key in ("unmapped_assignments","invalid_locations","invalid_container_placements"))
-    health_class="data-health review" if review_count else "data-health"
-    health_text=(f"{review_count} record{'s' if review_count!=1 else ''} require review" if review_count else "All checks passed")
+    st.markdown('''<div class="home-overview-intro"><div><small>THE STORE'S SPATIAL KNOWLEDGE</small><h2>Every product connected to an exact place.</h2><p>The system joins merchandise to precise BOH compartments, FOH storage positions and placed clear boxes—then turns that shared location language into search, scanning and staff-ready reports.</p></div></div>''',unsafe_allow_html=True)
     st.markdown(f'''<div class="home-metrics">
-      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 20V7l8-3 8 3v13M8 20v-8h8v8M3 20h18"/></svg><div><span>Occupied locations</span><strong>{counts.get("occupied_locations",0):,}</strong></div></div>
-      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M7 4v4M12 10v4M17 16v4"/></svg><div><span>Active assignments</span><strong>{counts.get("current_assignments",0):,}</strong></div></div>
-      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4Zm0 0v8l8 4 8-4V8M12 12v8"/></svg><div><span>Placed clear boxes</span><strong>{counts.get("placed_containers",0):,}</strong></div></div>
-      <div class="home-metric warning"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5"/></svg><div><span>Needs review</span><strong>{review_count:,}</strong></div></div>
-    </div><div class="{health_class}"><b>Data health</b> · {health_text}</div>''',unsafe_allow_html=True)
-    occupied_map_locations=home_spatial_locations()
-    coverage=storage_coverage_profile()
-    map_column,activity_column=st.columns([1.35,1])
+      <div class="home-metric"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4M8 11h6M11 8v6"/></svg><div><span>Distinct products located</span><strong>{counts.get("distinct_products_located",0):,}</strong></div></div>
+      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M4 18V7l8-3 8 3v11M8 18v-7h8v7M3 20h18"/><circle cx="17.5" cy="8.5" r="2.5"/></svg><div><span>Known location links</span><strong>{counts.get("current_assignments",0):,}</strong></div></div>
+      <div class="home-metric"><svg viewBox="0 0 24 24"><path d="M6 4v5a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v5M6 20v-5a3 3 0 0 1 3-3M3 4h6M3 20h6M15 20h6"/></svg><div><span>Products in multiple locations</span><strong>{counts.get("multi_location_products",0):,}</strong></div></div>
+      <div class="home-metric warning"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Zm0 6v5m0 3v.5"/></svg><div><span>Records needing review</span><strong>{review_count:,}</strong></div></div>
+    </div>''',unsafe_allow_html=True)
+    map_column,activity_column=st.columns([1.45,.8])
     with map_column:
-        st.markdown('<div class="home-section-title">Storage activity overview</div>',unsafe_allow_html=True)
-        st.markdown('<div class="home-map-card"><div class="floor-map-shell">'+boh_map_svg(occupied_map_locations,None,"Home",interactive=False)+'</div></div>',unsafe_allow_html=True)
+        st.markdown('<div class="home-section-title">The store location system</div>',unsafe_allow_html=True)
+        st.markdown('<div class="home-map-card"><div class="floor-map-shell">'+boh_map_svg([],None,"Home",interactive=False)+'</div></div>',unsafe_allow_html=True)
     with activity_column:
-        st.markdown('<div class="home-section-title">Storage coverage profile</div>',unsafe_allow_html=True)
-        coverage_rows=[]
-        percentages={}
-        for area in "ABCDE":
-            occupied=int(coverage.get(f"{area.lower()}_occupied",0) or 0)
-            capacity=int(coverage.get(f"{area.lower()}_capacity",0) or 0)
-            percent=min(100,round(100*occupied/capacity)) if capacity else 0
-            percentages[area]=percent
-            qualifier="placed" if area=="E" else "active" if area=="D" else "occupied"
-            coverage_rows.append(f'<div class="coverage-row" style="--area:{AREA_COLOURS[area]};--coverage:{percent}%"><div class="coverage-area">Area {area}</div><div class="coverage-track"><span class="coverage-fill"></span></div><div class="coverage-value">{occupied:,} / {capacity:,} {qualifier}</div></div>')
-        ranked=[area for area in "ABC" if int(coverage.get(f"{area.lower()}_capacity",0) or 0)>0]
-        leading=max(ranked,key=lambda item:percentages[item]) if ranked else None
-        insight=(f"Area {leading} currently has the highest BOH location coverage at {percentages[leading]}%." if leading else "Coverage becomes available as storage locations are activated.")
-        st.markdown('<div class="coverage-card">'+''.join(coverage_rows)+f'<div class="coverage-insight"><b>Spatial insight</b> · {html.escape(insight)}</div></div>',unsafe_allow_html=True)
+        st.markdown('<div class="home-section-title">What the system makes possible</div>',unsafe_allow_html=True)
+        st.markdown('''<div class="home-capabilities">
+          <div class="home-capability"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><div><b>Find every known position</b><p>Locate merchandise across BOH compartments, FOH storage and clear boxes.</p></div></div>
+          <div class="home-capability"><svg viewBox="0 0 24 24"><path d="M4 5v14M8 5v14M11 5v14M16 5v14M20 5v14"/></svg><div><b>Update the exact destination</b><p>Scan to a fixture, side, column and level rather than only a general area.</p></div></div>
+          <div class="home-capability"><svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg><div><b>Understand the spatial context</b><p>Connect each detailed location to its physical place in the store.</p></div></div>
+          <div class="home-capability"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM14 3v4h4M9 12h6m-6 4h6"/></svg><div><b>Share operational views</b><p>Produce maps and storage sheets from the same live location structure.</p></div></div>
+          <div class="home-promise"><small>THE PRODUCT PROMISE</small><p>Find merchandise faster, place it accurately and preserve a shared location language.</p></div>
+        </div>''',unsafe_allow_html=True)
 
 elif page=="Find Product":
     products=st.session_state.get("product_results",[])
