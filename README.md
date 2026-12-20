@@ -125,7 +125,7 @@ See the [changelog](CHANGELOG.md) for the consolidated web release history, incl
 
 ## Development & Deployment
 
-This is the **private operational source repository**, not a public sample-data package. Do not connect a local development instance to production merely to explore the interface.
+This repository contains the **operational application source**, not a self-contained sample-data package. Do not connect a local development instance to production merely to explore the interface.
 
 Install dependencies locally using an isolated environment (macOS/Linux):
 
