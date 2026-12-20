@@ -116,12 +116,12 @@ The application records scans and related updates in database transactions. Reco
 📄 streamlit_app.py             Web application and reporting logic
 📄 boh_map.json                 Spatial layout configuration
 📄 requirements.txt             Python dependencies
-📄 CHANGELOG_WEB_*.md            Historical web release notes
+📄 CHANGELOG.md                  Consolidated web release history
 📄 .gitignore
 📄 README.md
 ```
 
-The changelog files document the development history, including [Web 0.14.7](CHANGELOG_WEB_0.14.7.md), which corrected independent interaction with both sides of mobile fixtures. The current source identifies itself as Web 0.16.8.
+See the [changelog](CHANGELOG.md) for the consolidated web release history, including [Web 0.14.7](CHANGELOG.md#web-0147), which corrected independent interaction with both sides of mobile fixtures. The current source identifies itself as Web 0.16.8.
 
 ## Development & Deployment
 
