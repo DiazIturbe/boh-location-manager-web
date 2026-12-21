@@ -11,7 +11,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Data-4169E1?logo=postgresql&logoColor=white)
 ![Version](https://img.shields.io/badge/Version-0.16.8-176d52)
 
-**[Operational Application](https://boh-location-manager.streamlit.app/)** · [Application Source](streamlit_app.py) · [Database Schema](migrations/001_initial_schema.sql)
+**[Video Walkthrough](https://youtu.be/XNG24f9ghz8)** · [Operational Application](https://boh-location-manager.streamlit.app/) · [Application Source](streamlit_app.py) · [Database Schema](migrations/001_initial_schema.sql)
 
 > Know what is stored — and exactly where.
 
@@ -23,7 +23,7 @@ Rather than relying on memory, handwritten lists or general stockroom areas, the
 
 - **Status:** Deployed web application (Web 0.16.8)
 - **Origins:** Evolved from the local BOH Location Manager V6.17.5 into a cloud-backed web application
-- **Design scope:** Approximately 500 BOH compartments in the original layout, plus front-of-house (FOH) positions and movable clear-box storage
+- **Design scope:** 663 active storage destinations — 500 back-of-house compartments, 63 front-of-house storage positions and 100 movable clear-box containers (December 2026 snapshot)
 - **Inputs:** Product catalogue, location identifiers and barcode scan observations
 - **Outputs:** Searchable location assignments, spatial maps, printable reports and collection movement CSVs
 - **Data platform:** PostgreSQL on Supabase; Streamlit web interface
